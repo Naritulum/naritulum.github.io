@@ -663,6 +663,7 @@
   const SIG = [137,80,78,71,13,10,26,10];
   const UserError = Error;
   const isPng = b => SIG.every((v, i) => b[i] === v);
+  const isGif = b => ascii(b, 0, 4) === 'GIF8';
   const pipe = async (blob, transform) =>
     new Uint8Array(await new Response(blob.stream().pipeThrough(transform)).arrayBuffer());
   const ascii = (b, i, n) => String.fromCharCode(...b.subarray(i, i + n));
@@ -731,6 +732,71 @@ async function readPng(file){
   return bpp === 3 ? px : px.filter((_, i) => i % 4 !== 3);
 }
 
+// --- Own GIF writer/reader: animated noise, one encrypted byte per pixel (256 colours) ---
+  function writeGif(bytes, w, h){
+    const size = w * h, parts = [], u16 = n => [n & 255, n >> 8];
+    const palette = Array.from({ length: 256 }, (_, i) =>
+      [(i >> 5) * 255 / 7, (i >> 2 & 7) * 255 / 7, (i & 3) * 85].map(Math.round)).flat();
+    parts.push(new Uint8Array([71,73,70,56,57,97, ...u16(w), ...u16(h), 0xF7, 0, 0, ...palette,
+      0x21, 0xFF, 11, ...new TextEncoder().encode('NETSCAPE2.0'), 3, 1, 0, 0, 0])); // endless loop
+    for (let start = 0; start < bytes.length; start += size){
+      // Noise cannot be compressed: plain 9-bit codes, table reset (256) before it would grow
+      const packed = new Uint8Array(Math.ceil((size + Math.ceil(size / 254) + 1) * 9 / 8));
+      let acc = 0, bits = 0, p = 0;
+      const put = code => {
+        acc |= code << bits; bits += 9;
+        while (bits >= 8){ packed[p++] = acc & 255; acc >>>= 8; bits -= 8; }
+      };
+      for (let i = 0; i < size; i++){
+        if (i % 254 === 0) put(256);
+        put(bytes[start + i]);
+      }
+      put(257);
+      if (bits) packed[p] = acc;
+      const blocks = new Uint8Array(packed.length + Math.ceil(packed.length / 255) + 1);
+      for (let i = 0, q = 0; i < packed.length; i += 255){
+        const part = packed.subarray(i, i + 255);
+        blocks[q++] = part.length; blocks.set(part, q); q += part.length;
+      }
+      parts.push(new Uint8Array([0x21, 0xF9, 4, 4, 5, 0, 0, 0,               // 0.05 s per frame
+        0x2C, 0, 0, 0, 0, ...u16(w), ...u16(h), 0, 8]), blocks);
+    }
+    return new Blob([...parts, new Uint8Array([0x3B])], { type: 'image/gif' });
+  }
+
+  function readGif(b){
+    const bad = new UserError('Not an unaltered cipher GIF.');
+    const size = (b[6] | b[7] << 8) * (b[8] | b[9] << 8), frames = [];
+    if (!size || b[10] !== 0xF7) throw bad;
+    let p = 13 + 768;
+    while (b[p] !== 0x3B){
+      if (b[p] === 0x21){ // extension: skip
+        p += 2;
+        while (b[p]) p += b[p] + 1;
+        p++;
+        continue;
+      }
+      if (b[p] !== 0x2C || b[p+9] !== 0 || b[p+10] !== 8) throw bad;
+      const px = new Uint8Array(size);
+      let acc = 0, bits = 0, n = 0;
+      for (p += 11; b[p]; p += b[p] + 1){
+        for (let i = p + 1; i <= p + b[p]; i++){
+          acc |= b[i] << bits; bits += 8;
+          if (bits < 9) continue;
+          const code = acc & 511;
+          acc >>>= 9; bits -= 9;
+          if (code < 256) px[n++] = code; else if (code > 257) throw bad;
+        }
+      }
+      if (n !== size) throw bad;
+      frames.push(px);
+      p++;
+    }
+    const out = new Uint8Array(frames.length * size);
+    frames.forEach((px, i) => out.set(px, i * size));
+    return out;
+  }
+
 // --- Metadata removal (colour profile and orientation are kept) ---
   function cleanPng(b){
     const keep = ['IHDR','PLTE','IDAT','IEND','tRNS','iCCP','sRGB','gAMA','cHRM'];
@@ -777,6 +843,28 @@ async function readPng(file){
     return new Blob(parts, { type: 'image/jpeg' });
   }
 
+  // Animated: removes comments and foreign data; frames, times, colours and loop count stay
+  // bit for bit. Not animated: becomes a PNG like any other image
+  function cleanGif(b){
+    const palette = flags => flags & 0x80 ? 6 << (flags & 7) : 0;
+    const skipBlocks = p => { while (b[p]) p += b[p] + 1; return p + 1; };
+    const keep = ['NETSCAPE2.0','ANIMEXTS1.0','ICCRGBG1012'];
+    let p = 13 + palette(b[10]);
+    const parts = [b.subarray(0, p)];
+    let frames = 0;
+    while (p < b.length){
+      const start = p;
+      if (b[p] === 0x2C){ p = skipBlocks(p + 11 + palette(b[p+9])); frames++; }
+      else if (b[p] === 0x21){                                     // extension
+        p = skipBlocks(p + 2);
+        if (b[start+1] === 0xFE || (b[start+1] === 0xFF && !keep.includes(ascii(b, start + 3, 11)))) continue;
+      } else p++;                                                  // end mark or stray byte
+      parts.push(b.subarray(start, p));
+      if (b[start] === 0x3B) break;                                // drops appended data
+    }
+    return frames > 1 ? new Blob(parts, { type: 'image/gif' }) : toPng(new Blob([b]));
+  }
+
   // Redraws an image as PNG, which carries no metadata
   async function toPng(blob){
     const bmp = await createImageBitmap(blob);
@@ -794,12 +882,16 @@ async function readPng(file){
 
   async function cleanImage(bytes){
     if (isPng(bytes)) return cleanPng(bytes);
+    if (isGif(bytes)) return cleanGif(bytes);
     if (bytes[0] === 0xFF && bytes[1] === 0xD8) return cleanJpeg(bytes);
     return toPng(new Blob([bytes]));
   }
 
   async function encryptImage(blob, password){
     const data = new Uint8Array(await blob.arrayBuffer());
+    // An animated GIF becomes an animated noise GIF (1 byte per pixel), all others a noise PNG (3 bytes)
+    const gif = isGif(data), frames = gif ? Math.min(100, Math.max(12, Math.ceil(data.length / 150000))) : 1;
+    const step = gif ? frames : 3;
     let w, h;
     const sealed = await seal(password, async raw => {
       // Shape between 1:3 and 3:1, derived from the key
@@ -807,23 +899,24 @@ async function readPng(file){
         new Uint8Array([...raw, ...new TextEncoder().encode('shape')])));
       const ratio = 3 ** (2 * ((seed[0] << 8 | seed[1]) / 65535) - 1);
       const overhead = CONFIG.SALT_BYTES + CONFIG.IV_BYTES + CONFIG.GCM_TAG_BITS / 8;
-      const pixels = Math.ceil((overhead + 4 + data.length) / 3);
+      const pixels = Math.ceil((overhead + 4 + data.length) / step);
       w = Math.max(1, Math.round(Math.sqrt(pixels * ratio)));
       h = Math.ceil(pixels / w);
       // Length header and padding are encrypted too; the image is filled exactly
-      const plain = new Uint8Array(w * h * 3 - overhead);
+      const plain = new Uint8Array(w * h * step - overhead);
       new DataView(plain.buffer).setUint32(0, data.length);
       plain.set(data, 4);
       return plain;
     });
-    return writePng(sealed, w, h);
+    return gif ? writeGif(sealed, w, h) : writePng(sealed, w, h);
   }
 
   async function decryptImage(blob, password){
-    const plain = await unseal(await readPng(new Uint8Array(await blob.arrayBuffer())), password);
+    const file = new Uint8Array(await blob.arrayBuffer());
+    const plain = await unseal(isGif(file) ? readGif(file) : await readPng(file), password);
     const n = new DataView(plain.buffer).getUint32(0);
     const out = await cleanImage(plain.slice(4, 4 + n));
-    return out.type === 'image/png' ? out : toPng(out);
+    return out.type === 'image/jpeg' ? toPng(out) : out;
   }
 
 // --- Clipboard (with fallback for non-secure/file:// contexts) ---
@@ -969,7 +1062,7 @@ async function readPng(file){
   const fileInput = document.getElementById('fileInput');
   const saveLink = document.getElementById('saveLink');
   const fieldWrap = mainField.parentElement;
-  const ADD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+  const ADD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="14.5" height="14.5" rx="3"/><path d="M17 21.5H6a3.5 3.5 0 0 1-3.5-3.5V7"/><path d="M12.5 7v5.5l4.5-2.75z" fill="currentColor"/></svg>';
   let image = null, imageUrl = null;
 
   function updateCharCounter(){
@@ -985,7 +1078,7 @@ async function readPng(file){
     const empty = !image && !mainField.value;
     clearBtn.innerHTML = empty ? ADD_ICON : '✕';
     clearBtn.classList.toggle('is-add', empty);
-    clearBtn.setAttribute('aria-label', empty ? 'Add image' : 'Clear');
+    clearBtn.setAttribute('aria-label', empty ? 'Add media' : 'Clear');
   }
   previewImg.addEventListener('load', updateCharCounter);
 
@@ -996,6 +1089,9 @@ async function readPng(file){
     if (blob) previewImg.src = imageUrl; else previewImg.removeAttribute('src');
     preview.hidden = !blob;
     mainField.hidden = !!blob;
+    const ext = blob && blob.type === 'image/gif' ? 'gif' : 'png';
+    saveLink.download = 'image.' + ext;
+    saveLink.textContent = 'Save ' + ext.toUpperCase();
     saveLink.hidden = true;
     updateCharCounter();
   }
@@ -1004,7 +1100,8 @@ async function readPng(file){
     if (!file || toggleBtn.disabled) return;
     statusMsg.classList.remove('is-visible');
     try {
-      if (file.size > MAX_BYTES * 1.1) throw new Error('Too large.');
+      // An encrypted GIF is about 13 % larger than its original
+      if (file.size > MAX_BYTES * (currentMode === 'plaintext' ? 1.1 : 1.3)) throw new Error('Too large.');
       // Originals are stripped of metadata right away; cipher images stay untouched
       const blob = currentMode === 'plaintext'
         ? await cleanImage(new Uint8Array(await file.arrayBuffer()))
@@ -1021,7 +1118,7 @@ async function readPng(file){
   function updateModeUI(){
     const isDecrypt = currentMode === 'encrypted';
     toggleLabel.textContent = isDecrypt ? 'Decrypt' : 'Encrypt';
-    mainField.placeholder = isDecrypt ? 'Enter encrypted text or add an image …' : 'Enter text or add an image …';
+    mainField.placeholder = isDecrypt ? 'Enter encrypted text or add media …' : 'Enter text or add media …';
     mainField.classList.toggle('is-digits', isDecrypt);
     modeSwitch.classList.toggle('is-decrypt', isDecrypt);
     modeOptions.forEach(btn => {
