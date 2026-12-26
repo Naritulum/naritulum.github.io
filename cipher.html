@@ -782,7 +782,10 @@ async function readPng(file){
     const bmp = await createImageBitmap(blob);
     const canvas = document.createElement('canvas');
     canvas.width = bmp.width; canvas.height = bmp.height;
-    canvas.getContext('2d').drawImage(bmp, 0, 0);
+    // Photos with the larger Display P3 colour range (iPhone etc.) keep it
+    const start = new TextDecoder('latin1').decode(await blob.slice(0, 1048576).arrayBuffer());
+    const colorSpace = start.replace(/\0/g, '').includes('Display P3') ? 'display-p3' : 'srgb';
+    canvas.getContext('2d', { colorSpace }).drawImage(bmp, 0, 0);
     bmp.close();
     const out = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!out) throw new Error('Image too large.');
@@ -975,7 +978,7 @@ async function readPng(file){
         ? (image.size / 1048576).toFixed(2) + ' MB'
         : Math.max(1, Math.round(image.size / 1024)) + ' KB';
       const dim = previewImg.naturalWidth ? ` (${previewImg.naturalWidth} × ${previewImg.naturalHeight} px)` : '';
-      charCounter.textContent = 'Size: ' + size + dim;
+      charCounter.textContent = size + dim;
     } else {
       charCounter.textContent = mainField.value.length + ' characters';
     }
