@@ -392,7 +392,7 @@
             placeholder="Enter text …"
           ></textarea>
           <div id="preview" class="preview" hidden><img alt="Image preview"><video aria-label="Video preview" controls autoplay loop muted playsinline hidden></video><audio aria-label="Audio preview" controls hidden></audio></div>
-          <input type="file" id="fileInput" accept="image/*,video/*,audio/*,.mkv,.avi,.flac,.opus,.aif,.aiff,.caf" hidden>
+          <input type="file" id="fileInput" hidden>
           <button id="clearBtn" class="clear-btn" type="button">✕</button>
         </div>
         <div class="field-meta">
@@ -407,6 +407,9 @@
             id="pwField"
             type="password"
             autocomplete="new-password"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
             data-lpignore="true"
             data-1p-ignore="true"
             data-bwignore="true"
@@ -432,125 +435,15 @@
 
 // --- Crypto configuration (PBKDF2-HMAC-SHA256, AES-256-GCM) ---
   const CONFIG = Object.freeze({
-    PBKDF2_ITERATIONS: 600000,
+    PBKDF2_ITERATIONS: 1000000,
     SALT_BYTES: 16,
-    IV_BYTES: 12,
     AES_KEY_BITS: 256,
     GCM_TAG_BITS: 128
   });
 
-// --- 128-character alphabet, code 0-127 (7 bits/char, fits exactly) ---
-  const ALPHABET = (
-    'ABCDEFGHIJKLMNOPQRSTUVWXYZ' +   // 000–025
-    'abcdefghijklmnopqrstuvwxyz' +   // 026–051
-    '0123456789' +                   // 052–061
-    'ÄÖÜäöüß' +                       // 062–068
-    '.,;:!?\'"' +                    // 069–076
-    '()[]{}<>' +                     // 077–084
-    '+-=*/%^&_@' +                   // 085–094
-    '~€\\' +                         // 095–097
-    ' ' +                            // 098 (space)
-    '\n' +                           // 099 (newline)
-    '|#`' +                          // 100–102
-    '–—…«»' +                        // 103–107 typography
-    '„\u201C' +                      // 108–109 quotation marks
-    '$' +                            // 110 currency
-    '×÷±√≤≥≠∞' +                     // 111–118 math operators
-    'πΔμ' +                          // 119–121 greek symbols
-    '‰' +                            // 122 per mille
-    '→←∈∑≈'                          // 123–127 math/logic symbols
-  ).split('');
-
-  if (ALPHABET.length !== 128) {
-    throw new Error('Internal error.');
-  }
-
-  const CHAR_TO_CODE = new Map();
-  ALPHABET.forEach((ch, idx) => CHAR_TO_CODE.set(ch, idx));
-
-// --- Text <-> character codes ---
-  function textToCodes(text){
-    const codes = new Array(text.length);
-    for (let i = 0; i < text.length; i++){
-      const code = CHAR_TO_CODE.get(text[i]);
-      if (code === undefined){
-        throw new Error('Invalid input.');
-      }
-      codes[i] = code;
-    }
-    return codes;
-  }
-
-  function codesToText(codes){
-    let out = '';
-    for (let i = 0; i < codes.length; i++){
-      const ch = ALPHABET[codes[i]];
-      if (ch === undefined){
-        throw new Error('Invalid input.');
-      }
-      out += ch;
-    }
-    return out;
-  }
-
-// --- Codes <-> packed bytes (7 bits/char, 4-byte length header) ---
-  const BITS_PER_CODE = 7;
-  const COUNT_HEADER_BYTES = 4;
-
-  function packCodes(codes){
-    const n = codes.length;
-    const byteLen = Math.ceil((n * BITS_PER_CODE) / 8);
-    const out = new Uint8Array(COUNT_HEADER_BYTES + byteLen);
-
-    out[0] = (n >>> 24) & 0xFF;
-    out[1] = (n >>> 16) & 0xFF;
-    out[2] = (n >>> 8) & 0xFF;
-    out[3] = n & 0xFF;
-
-    let acc = 0, accBits = 0, pos = COUNT_HEADER_BYTES;
-    for (let i = 0; i < n; i++){
-      acc = (acc << BITS_PER_CODE) | codes[i];
-      accBits += BITS_PER_CODE;
-      while (accBits >= 8){
-        accBits -= 8;
-        out[pos++] = (acc >>> accBits) & 0xFF;
-      }
-    }
-    if (accBits > 0){
-      out[pos++] = (acc << (8 - accBits)) & 0xFF;
-    }
-    return out;
-  }
-
-  function unpackCodes(bytes){
-    if (bytes.length < COUNT_HEADER_BYTES){
-      throw new Error('Incorrect password.');
-    }
-    const n = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
-    const codes = new Array(n);
-    let acc = 0, accBits = 0, pos = COUNT_HEADER_BYTES, outIdx = 0;
-    while (outIdx < n){
-      while (accBits < BITS_PER_CODE){
-        if (pos >= bytes.length){
-          throw new Error('Incorrect password.');
-        }
-        acc = (acc << 8) | bytes[pos++];
-        accBits += 8;
-      }
-      accBits -= BITS_PER_CODE;
-      codes[outIdx++] = (acc >>> accBits) & 0x7F;
-    }
-    return codes;
-  }
-
 // --- Live input filtering ---
   function filterPlaintext(str){
-    str = str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    let out = '';
-    for (const ch of str){
-      if (CHAR_TO_CODE.has(ch)) out += ch;
-    }
-    return out;
+    return str.replace(/\r\n?/g, '\n');
   }
 
   function filterDigits(str){
@@ -561,30 +454,54 @@
   const BASE62_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   const BASE62_CODE = new Map();
   BASE62_ALPHABET.split('').forEach((ch, idx) => BASE62_CODE.set(ch, idx));
-  const BASE62 = 62n;
 
-  function bigToBase62(big){
-    if (big === 0n) return '0';
-    let out = '';
-    while (big > 0n){
-      const rem = big % BASE62;
-      big = big / BASE62;
-      out = BASE62_ALPHABET[Number(rem)] + out;
-    }
-    return out;
+  // List of digits <-> number, in any base. Works in halves instead of digit by digit: same result, but
+  // long texts no longer take seconds
+  const POWERS = new Map(); // base to the power of 1, 2, 4, 8 …
+  function power(base, k){
+    if (!POWERS.has(base)) POWERS.set(base, [BigInt(base)]);
+    const known = POWERS.get(base);
+    while (known.length <= k) known.push(known[known.length - 1] ** 2n);
+    return known[k];
+  }
+  const blockSize = base => { let k = 0; while (base ** (2 ** (k + 1)) <= 2 ** 53) k++; return k; }; // 2^k digits fit into a normal number
+
+  function toDigits(big, base){
+    const small = blockSize(base), out = [];
+    const write = (x, k) => { // 2^k digits
+      if (k > small){ write(x / power(base, k - 1), k - 1); write(x % power(base, k - 1), k - 1); return; }
+      const at = out.length;
+      for (let i = 2 ** k - 1, n = Number(x); i >= 0; i--, n = Math.floor(n / base)) out[at + i] = n % base;
+    };
+    let k = small;
+    while (power(base, k) <= big) k++;
+    write(big, k);
+    const first = out.findIndex(d => d > 0);
+    return first < 0 ? [0] : out.slice(first);
   }
 
-  function base62ToBig(str){
-    let big = 0n;
-    for (let i = 0; i < str.length; i++){
-      const val = BASE62_CODE.get(str[i]);
-      if (val === undefined){
-        throw new Error('Incorrect password.');
-      }
-      big = big * BASE62 + BigInt(val);
+  function toNumber(digits, base){
+    const small = blockSize(base), size = 2 ** small;
+    let parts = []; // `size` digits each, from the end
+    for (let end = digits.length; end > 0; end -= size){
+      let n = 0;
+      for (let i = Math.max(0, end - size); i < end; i++) n = n * base + digits[i];
+      parts.push(BigInt(n));
     }
-    return big;
+    for (let k = small; parts.length > 1; k++){
+      const pairs = [];
+      for (let i = 0; i < parts.length; i += 2) pairs.push(i + 1 < parts.length ? parts[i] + parts[i + 1] * power(base, k) : parts[i]);
+      parts = pairs;
+    }
+    return parts.length ? parts[0] : 0n;
   }
+
+  const bigToBase62 = big => toDigits(big, 62).map(d => BASE62_ALPHABET[d]).join('');
+  const base62ToBig = str => toNumber(Array.from(str, ch => {
+    const val = BASE62_CODE.get(ch);
+    if (val === undefined) throw new Error('Incorrect password.');
+    return val;
+  }), 62);
 
   function bytesToDecimalString(bytes){
     // Marker-Byte 0x01 vor die eigentlichen Bytes setzen: da es als
@@ -619,57 +536,387 @@
   }
 
 // --- Shared core: key derivation (PBKDF2) & AES-256-GCM ---
+  let keyTime = 0; // how long this device needs for a key (ms)
   async function deriveKey(password, salt, rounds = CONFIG.PBKDF2_ITERATIONS){
     const baseKey = await crypto.subtle.importKey(
       'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const began = performance.now();
     const raw = new Uint8Array(await crypto.subtle.deriveBits(
       { name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256' },
       baseKey, CONFIG.AES_KEY_BITS));
+    keyTime = (performance.now() - began) * CONFIG.PBKDF2_ITERATIONS / rounds;
     const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
     return { key, raw };
   }
 
+  // Key in advance: it is computed as soon as the password is there, not only after the click. Just as many
+  // rounds as ever. A key for encrypting (`isNew`) gets a random salt of its own and is handed out only once;
+  // one computed for decrypting is never used to encrypt. All of it stays in memory, like the password itself
+  let ahead = null; // { password, salt, isNew, source, key, began, isDone }
+  function takeKey(password, salt){ // salt: from the encrypted text or file. Without: a new key to encrypt with
+    const found = ahead && ahead.password === password && ahead.isNew === !salt
+      && (!salt || (salt.length === ahead.salt.length && salt.every((x, i) => x === ahead.salt[i]))) ? ahead : null;
+    ahead = null;
+    if (found) return found;
+    if (!salt) salt = crypto.getRandomValues(new Uint8Array(CONFIG.SALT_BYTES));
+    return { salt, key: deriveKey(password, salt) };
+  }
+  // How long the key will still take after the click (ms)
+  const keyTimeLeft = password => !ahead || ahead.password !== password ? keyTime
+    : ahead.isDone ? 0 : Math.max(0, keyTime - (performance.now() - ahead.began));
+
   // Output layout: salt | iv | ciphertext + tag
-  async function seal(password, makePlain){
-    const salt = crypto.getRandomValues(new Uint8Array(CONFIG.SALT_BYTES));
-    const iv = crypto.getRandomValues(new Uint8Array(CONFIG.IV_BYTES));
-    const { key, raw } = await deriveKey(password, salt);
-    const cipher = new Uint8Array(await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, tagLength: CONFIG.GCM_TAG_BITS }, key, await makePlain(raw)));
-    const out = new Uint8Array(salt.length + iv.length + cipher.length);
-    out.set(salt); out.set(iv, salt.length); out.set(cipher, salt.length + iv.length);
+  // Text: salt, encrypted text, tag. The random salt gives every text a key of its own that is used only
+  // once. AES-GCM needs a new IV only when a key is used again, so it can always be the same here. It is
+  // the number of the text format: texts of another version are rejected instead of shown as nonsense
+  const TEXT_VERSION = 2;
+  const TEXT_AES = { name: 'AES-GCM', iv: new Uint8Array(12).fill(TEXT_VERSION), tagLength: CONFIG.GCM_TAG_BITS };
+  async function seal(password, plain){
+    const { salt, key: pending } = takeKey(password), { key } = await pending;
+    return join([salt, new Uint8Array(await crypto.subtle.encrypt(TEXT_AES, key, await plain))]);
+  }
+  async function unseal(sealed, password){
+    if (sealed.length < CONFIG.SALT_BYTES + CONFIG.GCM_TAG_BITS / 8) throw new Error('Incorrect password.');
+    const { key } = await takeKey(password, sealed.slice(0, CONFIG.SALT_BYTES)).key;
+    return new Uint8Array(await crypto.subtle.decrypt(TEXT_AES, key, sealed.subarray(CONFIG.SALT_BYTES)));
+  }
+
+// --- Text: made as short as possible before it is encrypted ---
+  // Every character becomes one byte (keyboard, umlauts, frequent symbols) or two (accents, Greek,
+  // Cyrillic, symbols …), three (emojis, Chinese …) or four: all of Unicode. 0 marks the end
+  const FREQUENT = 'ÄÖÜäöüß€\t\n–—…«»„“”‘’×÷±°§éèêàçñ';
+  function textToBytes(text){
+    const out = [];
+    for (const char of text){
+      const c = char.codePointAt(0), k = FREQUENT.indexOf(char), low = n => 128 | c >> n & 127;
+      if (k >= 0) out.push(k + 1); else if (c > 31 && c < 127) out.push(c); else if (c < 0x3000) out.push(128 | c >> 7, low(0));
+      else if (c < 0x40000) out.push(224 | c >> 14, low(7), low(0)); else out.push(240, low(14), low(7), low(0));
+    }
     return out;
   }
-
-  async function unseal(combined, password){
-    const head = CONFIG.SALT_BYTES + CONFIG.IV_BYTES;
-    if (combined.length < head + CONFIG.GCM_TAG_BITS / 8) throw new Error('Incorrect password.');
-    const salt = combined.slice(0, CONFIG.SALT_BYTES);
-    const iv = combined.slice(CONFIG.SALT_BYTES, head);
-    const { key } = await deriveKey(password, salt);
-    return new Uint8Array(await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv, tagLength: CONFIG.GCM_TAG_BITS }, key, combined.subarray(head)));
+  function bytesToText(bytes){
+    const out = [];
+    for (let i = 0; i < bytes.length; i++){
+      const b = bytes[i], low = () => bytes[++i] & 127;
+      out.push(b < 32 ? FREQUENT[b - 1] : b < 128 ? String.fromCharCode(b) : b < 224 ? String.fromCharCode((b & 127) << 7 | low())
+        : String.fromCodePoint(b < 240 ? (b & 15) << 14 | low() << 7 | low() : low() << 14 | low() << 7 | low()));
+    }
+    return out.join('');
   }
 
-// --- Text ---
-  async function encryptMessage(plaintext, password){
-    return bytesToDecimalString(await seal(password, () => packCodes(textToCodes(plaintext))));
+  // Arithmetic coding: a likely bit takes up less than one bit, an unlikely one more.
+  // `p`: probability of a 1, in 1/65536
+  class BitCoder {
+    constructor(bytes){ // with bytes: reads
+      this.low = 0; this.high = 0xFFFFFFFF; this.out = []; this.bytes = bytes; this.at = 0; this.value = 0;
+      if (bytes) for (let i = 0; i < 4; i++) this.next();
+    }
+    next(){
+      if (this.at > this.bytes.length + 8) throw new Error('Incorrect password.');
+      this.value = (this.value << 8 | (this.bytes[this.at++] || 0)) >>> 0;
+    }
+    code(p, bit){ // writes the bit, or reads and returns it
+      const middle = this.low + Math.floor((this.high - this.low) * p / 65536);
+      if (this.bytes) bit = this.value <= middle ? 1 : 0;
+      if (bit) this.high = middle; else this.low = middle + 1;
+      while (!((this.low ^ this.high) >>> 24)){
+        if (this.bytes) this.next(); else this.out.push(this.high >>> 24);
+        this.low = this.low << 8 >>> 0; this.high = (this.high << 8 | 255) >>> 0;
+      }
+      return bit;
+    }
+    finish(){
+      for (let n = 0; ; n++){ // as few bytes as possible
+        const unit = 2 ** (32 - 8 * n), v = Math.ceil(this.low / unit) * unit;
+        if (v <= this.high){ for (let i = 0; i < n; i++) this.out.push(Math.floor(v / 2 ** (24 - 8 * i)) & 255); return this.out; }
+      }
+    }
   }
 
-  async function decryptMessage(decimalString, password){
-    return codesToText(unpackCodes(await unseal(decimalStringToBytes(decimalString), password)));
+  // Way 1: a model that guesses the next character from the 1 to 5 characters and the words before it
+  // and learns from every character. It has read KNOWLEDGE before, so it already knows common words.
+  // Only + - * / are used: every browser gets exactly the same numbers
+  const CURVE = Float64Array.from({ length: 4097 }, (_, i) => { // x -> 1 / (1 + e^-x)
+    const x = (i - 2048) / 170;
+    let sum = 1, part = 1;
+    for (let k = 1; k < 60; k++){ part *= x / k; sum += part; }
+    return sum / (1 + sum);
+  });
+  const REVERSE_CURVE = new Float64Array(4096);
+  for (let i = 0, j = 0; i < 4096; i++){
+    const p = (i + .5) / 4096;
+    while (CURVE[j+1] < p) j++;
+    REVERSE_CURVE[i] = (j + (p - CURVE[j]) / (CURVE[j+1] - CURVE[j]) - 2048) / 170;
   }
+  const TRUST = [0, .65, .76, .8, .8, .85, 1]; // by how often something was seen
+  class TextModel {
+    constructor(){
+      const list = Type => Array.from({ length: 8 }, () => new Type(262144));
+      this.chance = list(Float32Array); this.seen = list(Uint8Array); // for each of the 8 contexts
+      this.chance.forEach(x => x.fill(.5));
+      this.weights = new Float64Array(56).fill(.12); this.hints = new Float64Array(8);
+      this.places = new Int32Array(8); this.keys = new Int32Array(8);
+      this.last = [0, 0, 0, 0, 0]; this.word = this.lastWord = 0;
+      this.speed = .0003; this.bits = 1; this.newByte();
+    }
+    newByte(){
+      let h = 0;
+      for (let n = 1; n < 6; n++){
+        h = Math.imul(h ^ this.last[n-1] + 1, 0x2F0B4C47) + 0x1234567 | 0;
+        this.keys[n] = Math.imul(h, 0x9E3779B1) + n | 0;
+      }
+      this.keys[6] = Math.imul(this.word, 0x9E3779B1) + 99 | 0;
+      this.keys[7] = Math.imul(this.word * 31 + this.lastWord | 0, 0x85EBCA6B) + 199 | 0;
+    }
+    guess(){ // probability that the next bit is 1
+      let longest = 0, sum = 0;
+      for (let k = 0; k < 8; k++){
+        const h = Math.imul(this.keys[k] + Math.imul(this.bits, 0x3D4D51CB), 0x2545F491), at = this.places[k] = (h ^ h >>> 15) & 262143;
+        const n = this.seen[k][at];
+        if (n && k < 6) longest = k + 1;
+        this.hints[k] = n ? REVERSE_CURVE[Math.min(4095, this.chance[k][at] * 4096 | 0)] * TRUST[Math.min(n, 6)] : 0;
+      }
+      this.set = longest * 8;
+      for (let k = 0; k < 8; k++) sum += this.weights[this.set + k] * this.hints[k];
+      const x = Math.max(-12, Math.min(12, sum)) * 170 + 2048, i = Math.floor(x);
+      this.result = CURVE[i] + (CURVE[Math.min(4096, i + 1)] - CURVE[i]) * (x - i);
+      return Math.max(1, Math.min(65535, Math.round(this.result * 65536)));
+    }
+    learn(bit){
+      const step = (bit - this.result) * this.speed;
+      for (let k = 0; k < 8; k++){
+        this.weights[this.set + k] += step * this.hints[k];
+        const at = this.places[k], n = this.seen[k][at];
+        this.chance[k][at] += (bit - this.chance[k][at]) / (n + 1.025);
+        if (n < 255) this.seen[k][at] = n + 1;
+      }
+      this.bits = this.bits * 2 + bit;
+      if (this.bits < 256) return;
+      const b = this.bits & 255, small = b | 32;
+      this.last = [b, ...this.last.slice(0, 4)];
+      if ((small > 96 && small < 123) || b < 8 || b > 127) this.word = Math.imul(this.word + (b > 64 && b < 91 ? small : b), 0x2F0B4C47) | 0;
+      else if (this.word){ this.lastWord = this.word; this.word = 0; }
+      this.bits = 1; this.newByte();
+    }
+    static ready(){ // the one learned in advance, if there is one
+      const model = TextModel.spare || TextModel.learned();
+      TextModel.spare = null;
+      return model;
+    }
+    static prepare(){ setTimeout(() => { TextModel.spare = TextModel.spare || TextModel.learned(); }, 300); }
+    static learned(){
+      const model = new TextModel();
+      for (const part of KNOWLEDGE.split('|')) for (const b of [...textToBytes(part.replace(/^\n/, '')), 0]){
+        for (let i = 7; i >= 0; i--){ model.guess(); model.learn(b >> i & 1); }
+      }
+      model.speed = .004;
+      return model;
+    }
+  }
+
+  // Way 2: lists of characters, for everything that is not made of common words: codes, keys, passwords,
+  // other scripts … The shorter the list, the fewer bits each character needs: 3.3 with 10 digits, 6 with
+  // 64 letters, 6.6 with the whole keyboard. The shortest list that has all characters of the text is used.
+  // "0-9" means 0 to 9, a "-" at the end is the character itself. The number says how common a list is:
+  // common ones are announced with fewer bits. Never change the lists: they are part of the text format
+  const SIGNS = ' 0-9.,:;!?\'"()\n/%…–-';
+  const LISTS = [
+    // Numbers
+    [30, '0-9'],                              // PIN, phone, customer number
+    [7, '0-9 .,:/+()€\n-'],                   // date, time, amount, +49 …, IP address
+    [1, '01'],
+    // Codes and keys
+    [3, '0-9a-f'], [2, '0-9A-F'],             // hex key (the second one also: German IBAN)
+    [2, '0-9a-f:-'], [2, '0-9A-F: -'],        // UUID, MAC address, IBAN with spaces
+    [3, 'A-Z0-9'], [3, 'A-Z0-9 \n-'],         // voucher, licence key, number plate
+    [1, 'A-Z2-7'],                            // Base32: keys for two-factor apps
+    [1, '1-9A-HJ-NP-Za-km-z'],                // Base58: Bitcoin
+    [1, 'A-Za-z0-9+/='], [2, 'A-Za-z0-9_-'],  // Base64
+    // Passwords and addresses
+    [2, 'a-z'], [2, 'a-z0-9'], [2, 'A-Z'], [1, 'A-Za-z'], [6, 'A-Za-z0-9'],
+    [2, 'A-Za-z0-9!?#$%&*+_.@-'],             // with the usual special characters
+    [3, '!-~'],                               // whole keyboard
+    [2, 'a-z0-9@._-'],                        // e-mail
+    [1, 'A-Za-z0-9:/?&=#%._~+@-'],            // link
+    // German: names, rare words, capitals
+    [2, 'A-Za-zÄÖÜäöüß .,!?'],                // exactly 64: 6 bits
+    [1, 'a-zäöüß .,!?\n-'], [1, 'A-ZÄÖÜ .,!?\n-'],
+    [1, 'A-Za-zÄÖÜäöüß€' + SIGNS],
+    [1, ' -~\nÄÖÜäöüß€'],
+    // Other languages
+    [1, 'A-Za-z\u00C0-\u017F' + SIGNS],                                        // accents: French, Polish, Turkish …
+    [1, '\u0410-\u044F\u0401\u0451\u0404\u0454\u0406\u0456\u0407\u0457\u0490\u0491' + SIGNS], // Cyrillic
+    [1, '\u0391-\u03A1\u03A3-\u03A9\u03B1-\u03C9\u03AC-\u03AF\u03CA-\u03CE\u0386\u0388-\u038A\u038C\u038E-\u0390\u03B0' + SIGNS], // Greek
+    [1, '\u0621-\u063A\u0641-\u0652\u067E\u0686\u0698\u06A9\u06AF\u06CC\u0660-\u0669\u060C\u061F\u061B' + SIGNS], // Arabic, Persian
+    [1, '\u05D0-\u05EA' + SIGNS],                                              // Hebrew
+    [1, '\u0900-\u097F' + SIGNS],                                              // Hindi
+    [1, '\u0E01-\u0E5B' + SIGNS],                                              // Thai
+    [1, '\u3041-\u30FF、。！？「」' + SIGNS],                                    // Japanese without Chinese characters
+    [1, '\u4E00-\u9FFF\u3041-\u30FF、。，！？：「」（）《》“”' + SIGNS],           // Chinese, Japanese
+    [1, '\uAC00-\uD7A3' + SIGNS],                                              // Korean
+    [1, '\u2600-\u27BF\u{1F300}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u200D\uFE0F\u20E3\u2B50 0-9!'], // emojis
+    [1, '\0-\u{10FFFF}']                                                       // everything else
+  ];
+  let SHARES = 0;
+  LISTS.forEach(([share, characters], i) => {
+    const list = LISTS[i] = { share, at: SHARES, size: 0, ranges: [] };
+    for (const [one, from = one, to = one] of characters.matchAll(/(.)-(.)|./gsu)){
+      const first = from.codePointAt(0), last = to.codePointAt(0);
+      list.ranges.push({ first, last, at: list.size }); list.size += last - first + 1;
+    }
+    SHARES += share;
+  });
+  const placeIn = (list, c) => { const r = list.ranges.find(x => c >= x.first && c <= x.last); return r ? r.at + c - r.first : -1; };
+  const charAt = (list, i) => { const r = list.ranges.find(x => i <= x.at + x.last - x.first); return String.fromCodePoint(r.first + i - r.at); };
+
+  function cheapestList(text){
+    const codes = Array.from(text, ch => ch.codePointAt(0)), used = [...new Set(codes)];
+    let best = null;
+    for (const list of LISTS) if (used.every(c => placeIn(list, c) >= 0)){
+      const bits = 2 + Math.log2(SHARES / list.share) + codes.length * Math.log2(list.size);
+      if (!best || bits < best.bits) best = { list, bits, codes };
+    }
+    return best;
+  }
+  // All texts of a list are numbered: first the empty one, then all with 1 character, all with 2 …
+  // The number is all that is saved, so not even the length takes up space. Bytes are numbered in the
+  // same way. The first one is at least 192, which tells it from way 1
+  const shorter = (size, n) => (BigInt(size) ** BigInt(n) - 1n) / BigInt(size - 1); // how many are shorter than n
+  function writeList({ list, codes }){
+    const share = BigInt(list.share);
+    let x = toNumber(codes.map(c => placeIn(list, c)), list.size) + shorter(list.size, codes.length);
+    x = x / share * BigInt(SHARES) + BigInt(list.at) + x % share;
+    const n = Math.ceil(((255n * x + 64n) / 64n).toString(16).length / 2);
+    return toDigits(x - 64n * shorter(256, n - 1) + 192n * 256n ** BigInt(n - 1), 256);
+  }
+  function readList(bytes){
+    const n = bytes.length, all = BigInt(SHARES);
+    let x = toNumber(bytes, 256) - 192n * 256n ** BigInt(n - 1) + 64n * shorter(256, n - 1);
+    const part = Number(x % all), list = LISTS.find(y => part < y.at + y.share);
+    x = x / all * BigInt(list.share) + BigInt(part - list.at);
+    const length = toDigits(x * BigInt(list.size - 1) + 1n, list.size).length - 1;
+    const digits = toDigits(x - shorter(list.size, length), list.size);
+    return charAt(list, 0).repeat(Math.max(0, length - digits.length)) + (length ? digits.map(d => charAt(list, d)).join('') : '');
+  }
+
+  const pauseAfter = ms => { let since = performance.now(); return async () => { if (performance.now() - since > ms){ await wait(0); since = performance.now(); } }; };
+  const WAY_1 = 49152; // 3 of 4 texts: its first byte is below 192
+  async function packText(text, progress){
+    await wait(5); // lets the browser start with the key, which it computes at the same time
+    const bytes = textToBytes(text), isLong = bytes.length > 20000;
+    const model = TextModel.ready(), coder = new BitCoder(), pause = pauseAfter(100);
+    coder.code(WAY_1, 1);
+    for (let n = 0; n <= bytes.length; n++){
+      const b = n < bytes.length ? bytes[n] : 0;
+      for (let i = 7; i >= 0; i--){ const bit = b >> i & 1; coder.code(model.guess(), bit); model.learn(bit); }
+      if (isLong && !(n & 1023)){ progress(n / bytes.length); await pause(); }
+    }
+    const byModel = coder.finish(), choice = cheapestList(text);
+    const byList = choice.bits < 8 * byModel.length ? writeList(choice) : byModel;
+    return Uint8Array.from(byList.length < byModel.length ? byList : byModel);
+  }
+  async function unpackText(packed, model, progress){
+    if (packed[0] > 191) return readList(packed);
+    const coder = new BitCoder(packed);
+    coder.code(WAY_1);
+    const bytes = [], pause = pauseAfter(100);
+    for (;;){
+      let b = 0;
+      for (let i = 0; i < 8; i++){ const bit = coder.code(model.guess()); model.learn(bit); b = b * 2 + bit; }
+      if (!b) return bytesToText(bytes);
+      bytes.push(b);
+      if (packed.length > 5000 && !(bytes.length & 1023)){ progress(coder.at / packed.length); await pause(); }
+    }
+  }
+
+  async function encryptMessage(plaintext, password, progress = () => {}){
+    const packed = packText(plaintext, progress);
+    packed.catch(() => {});
+    return bytesToDecimalString(await seal(password, packed));
+  }
+  async function decryptMessage(decimalString, password, progress = () => {}){
+    const opened = unseal(decimalStringToBytes(decimalString), password);
+    opened.catch(() => {});
+    await wait(5);
+    const model = TextModel.ready(); // while the key is computed
+    return unpackText(await opened, model, progress);
+  }
+
+  // What the text model has read before. Never change a single character of it: texts encrypted
+  // with another version of it could no longer be read
+  const KNOWLEDGE = `Hallo, wie geht es dir? Mir geht es gut, danke. Und dir?|Ich bin gleich da.|Ich komme etwas später, sorry.|Bis gleich!|Bis morgen um 8 Uhr.|Ja, gerne!|Nein, leider nicht.|Okay, danke dir!|Alles klar, dann machen wir das so.|Kannst du mich bitte zurückrufen?|Ruf mich an, wenn du Zeit hast.|Wann hast du heute Zeit?|Wo treffen wir uns?|Wir sehen uns am Freitag um 15:30 Uhr bei mir.|Das Passwort ist |Mein neues Passwort lautet: |Benutzername: |Login: |Zugangsdaten: |PIN: 1234|Code: 0000|Schick mir bitte die Adresse.|Ich habe dir eine E-Mail geschickt.|Hast du meine Nachricht bekommen?|Ich habe es noch nicht geschafft, aber ich mache es morgen.|Das weiß ich leider nicht.|Kein Problem, das ist nicht schlimm.|Gute Nacht, schlaf gut!|Guten Morgen!|Ich liebe dich.|Ich vermisse dich so sehr.|Es tut mir leid, dass ich mich nicht gemeldet habe.|Herzlichen Glückwunsch zum Geburtstag!|Viel Glück und viel Erfolg!|
+Sehr geehrte Damen und Herren,
+
+hiermit möchte ich Ihnen mitteilen, dass ich den Vertrag zum 31. Dezember 2025 kündige. Bitte bestätigen Sie mir den Eingang dieses Schreibens und das Datum der Beendigung schriftlich.
+
+Mit freundlichen Grüßen
+|Hallo zusammen,
+
+vielen Dank für eure schnelle Antwort. Ich habe mir das noch einmal angeschaut und würde vorschlagen, dass wir uns nächste Woche am Montag, Dienstag, Mittwoch oder Donnerstag treffen, um die wichtigsten Fragen zu besprechen. Falls das nicht passt, können wir auch telefonieren. Ich freue mich auf eure Rückmeldung.
+
+Liebe Grüße
+|Lieber Herr Müller, liebe Frau Schmidt,
+
+wie besprochen sende ich Ihnen im Anhang die Unterlagen. Sollten Sie noch Fragen haben, können Sie sich jederzeit bei mir melden.
+
+Viele Grüße
+|Er hat gesagt, dass sie nicht kommen kann, weil sie noch arbeiten muss. Wir haben uns schon lange nicht mehr gesehen, aber ich glaube, dass es ihr wieder besser geht. Eigentlich wollte ich nur wissen, ob du das auch so siehst oder ob ich mich täusche. Vielleicht sollten wir einfach noch ein bisschen warten und dann eine Entscheidung treffen. Es gibt zwei Möglichkeiten: Entweder wir bleiben hier, oder wir fahren mit dem Auto zu meinen Eltern. Meine Mutter und mein Vater sind zu Hause, meine Schwester und mein Bruder kommen am Wochenende mit den Kindern. Das Geld liegt in der Küche auf dem Tisch, der Schlüssel ist im Schrank neben der Haustür. Du musst nur die Rechnung bezahlen und das Paket bei der Post abholen. Ich war gestern beim Arzt, er meinte, es ist alles in Ordnung, ich soll aber viel trinken und mich ausruhen. Heute Abend gehen wir zusammen essen, danach vielleicht noch ins Kino. Was meinst du dazu? Sag mir einfach kurz Bescheid. Niemand darf davon etwas wissen, das bleibt bitte unter uns. Bitte lösche diese Nachricht, nachdem du sie gelesen hast.|Man kann nicht immer alles haben, was man will. Wenn du willst, kannst du auch jemanden mitbringen. Sie wird sich sicher freuen. Wir müssen noch einkaufen: Brot, Butter, Käse, Milch, Eier, Wasser, Obst, Gemüse, Kartoffeln, Nudeln, Reis, Fleisch, Zucker, Salz und Kaffee. Um wie viel Uhr fängt das an? Zwischen neun und zehn. Ich hätte gerne einen Termin in dieser oder der nächsten Woche. Die Arbeit ist im Moment sehr anstrengend, weil zwei Kollegen krank sind. Ich habe keine Ahnung, wieso das nicht funktioniert hat, ich versuche es später nochmal. Natürlich helfe ich dir gern, das ist doch selbstverständlich. Leider konnte ich dich nicht erreichen. Er war schon immer so, damit muss man leben. Seit letztem Jahr wohnen sie in einer kleinen Wohnung in der Nähe von Berlin, Hamburg, München, Köln, Frankfurt, Stuttgart, Wien oder Zürich.|Die Regierung und das Unternehmen haben eine neue Lösung entwickelt, die für alle Menschen in Deutschland und Europa eine große Bedeutung hat. Durch diese Entwicklung werden jedoch auch höhere Kosten entstehen, insbesondere während der ersten Jahre. Nach Angaben der Verwaltung wurden bereits mehrere Maßnahmen beschlossen, um die Sicherheit der Daten zu gewährleisten. Darüber hinaus sollte geprüft werden, welche Möglichkeiten zwischen den einzelnen Ländern bestehen. Dabei handelt es sich um eine wichtige Voraussetzung für die weitere Zusammenarbeit. Aus diesem Grund ist es notwendig, dass jeder Bürger seine Rechte kennt und diese auch wahrnehmen kann. Im Rahmen einer Untersuchung zeigte sich außerdem, dass die meisten Ergebnisse von der jeweiligen Situation abhängig sind.|Notizen:
+- Konto: IBAN DE12 5001 0517 0648 4898 90
+- Telefon: +49 170 1234567
+- Adresse: Hauptstraße 12, 10115 Berlin
+- E-Mail: name@gmail.com
+- Betrag: 1.250,00 €
+- Datum: 24.12.2025
+1. Januar, Februar, März, April, Mai, Juni
+2. Juli, August, September, Oktober, November, Dezember
+|https://www.google.de/|https://www.youtube.com/watch?v=|http://localhost:8080/index.html|WLAN-Name: FRITZ!Box 7530, WLAN-Schlüssel: 12345678901234567890|IP-Adresse 192.168.0.1|
+Hi, how are you? I'm fine, thanks.|I will be there in ten minutes.|Can you call me back, please?|See you tomorrow!|Thank you very much for your help.|The password is |Username: |I love you.|Sorry, I can't make it today.|What do you think about this?|Let me know if you have any questions.|Dear Sir or Madam,
+
+I am writing to you because I would like to know whether it is possible to change the date of our meeting. Please find attached the documents that you asked for. I look forward to hearing from you soon.
+
+Best regards
+|He said that they would have to wait until the end of the week, but there is nothing we can do about it right now. She was the only person who really knew what happened to them, and that's why it was so important for all of us to talk with her first. When I got home from work yesterday, my brother and his wife were already there. We should go to the store and get some food before it closes. If you want to come with us, just tell me where and when. This is one of the most important things that people need to understand about the world, because it has been like this for many years. Could you send me the money by Monday, Tuesday, Wednesday, Thursday, Friday, Saturday or Sunday? Don't tell anyone, this is between you and me.|
+<!DOCTYPE html>
+<html>
+<div class="name"></div>
+|function test(x) {
+  const result = [];
+  for (let i = 0; i < x.length; i++) {
+    if (x[i] === 1) result.push(x[i]);
+  }
+  return result;
+}
+console.log("ok");
+|import os
+def main():
+    print("Hello World")
+|SELECT * FROM users WHERE id = 1;|{"name": "test", "value": true}|
+Danke, das ist wirklich lieb von dir!|Wie war dein Tag?|Bist du schon zu Hause?|Ich bin noch unterwegs, melde mich später.|Was machst du gerade?|Hast du Lust, heute Abend etwas zu unternehmen?|Kannst du mir bitte helfen?|Kannst du die Kinder von der Schule abholen?|Ich stehe im Stau und bin in etwa 20 Minuten da.|Der Zug hat 15 min Verspätung.|Mach dir keine Sorgen, es wird alles gut.|Das klingt gut, ich bin dabei.|Keine Ahnung, frag am besten ihn selbst.|Sag niemandem etwas davon!|Treffpunkt ist um 19 Uhr vor dem Eingang.|Frohe Weihnachten und einen guten Rutsch ins neue Jahr!|Gute Besserung!|Schönes Wochenende!|Guten Appetit!|Vergiss bitte nicht, die Tür abzuschließen.|Ich habe gerade mit ihr gesprochen, sie weiß schon Bescheid.|Sehr geehrter Herr Weber,
+
+ich beziehe mich auf unser Telefonat vom 12. März und bedanke mich für das freundliche Gespräch. Anbei erhalten Sie die gewünschten Informationen. Bitte überweisen Sie den offenen Betrag in Höhe von 250 Euro innerhalb von 14 Tagen auf das unten angegebene Konto. Für Rückfragen stehe ich Ihnen selbstverständlich gerne zur Verfügung.
+
+Mit freundlichen Grüßen
+|Liebes Tagebuch, heute war ein schöner Tag. Am Morgen schien die Sonne, und wir sind mit dem Hund durch den Wald spazieren gegangen. Danach haben wir gemeinsam gefrühstückt und über den Urlaub gesprochen. Im Sommer wollen wir ans Meer fahren, wahrscheinlich nach Italien, Spanien, Frankreich, Griechenland oder Österreich. Nachmittags hat es dann angefangen zu regnen, deshalb blieben wir drinnen, haben gelesen, gespielt und Musik gehört. Trotzdem hatte ich ein komisches Gefühl. Ich konnte lange nicht einschlafen und musste ständig daran denken, was sie mir erzählt hatte. Manchmal wünsche ich mir, dass jemand mir zuhört und mich versteht.|Die Frau, der Mann, das Kind, die Leute, die Freunde, der Freund, die Freundin, die Familie, die Stadt, die Straße, das Haus, das Zimmer, die Schule, der Lehrer, die Firma, der Chef, die Mitarbeiter, der Kunde, das Projekt, die Zeit, der Tag, die Stunde, das Leben, der Weg, die Hand, der Kopf, das Auge, die Welt, das Land, die Sache, das Problem, der Grund, die Frage, die Antwort, das Beispiel, der Teil, das Ende, der Anfang, die Seite, das Buch, der Name, die Nummer, das Handy, der Computer, das Internet, die Datei, das Bild, das Foto, das Video, der Film, die Musik, das Spiel, die Karte, die Reise, das Hotel, der Flug, das Flugzeug, der Koffer, das Ticket, der Preis.|Ich habe, du hast, er hat, wir haben, ihr habt, sie hatten; ich bin, du bist, sie ist, wir sind, ihr seid, es war, wir waren; ich werde, du wirst, er wird, sie würden; ich kann, konnte, könnte, muss, müsste, soll, sollte, will, wollte, darf, dürfte, mag, möchte, weiß, wusste, gehe, ging, gegangen, komme, kam, gekommen, sehe, sah, gesehen, gebe, gab, gegeben, nehme, nahm, genommen, finde, fand, gefunden, stehe, stand, gestanden, lasse, ließ, gelassen, bleibe, blieb, geblieben, denke, dachte, gedacht, bringe, brachte, gebracht, heiße, hieß, spreche, sprach, schreibe, schrieb, geschrieben, lese, laufe, fahre, fuhr, trage, halte, hielt, beginne, gehöre, brauche, zeige, spiele, kaufe, verkaufe, verstehe, verstanden, erkläre, bekomme, vergesse, verliere, verloren, erinnere, hoffe.|Außerdem ist es ziemlich teuer. Allerdings gibt es dafür einen guten Grund. Obwohl er müde war, hat er trotzdem weitergemacht. Sobald ich mehr weiß, sage ich dir Bescheid. Während sie geschlafen hat, habe ich aufgeräumt. Bevor wir losfahren, müssen wir unbedingt tanken. Damit das nicht wieder passiert, sollten wir vorsichtiger sein. Je früher du kommst, desto besser. Weder er noch sie hatte recht. Statt zu warten, hätten wir direkt fragen sollen. Anscheinend war niemand zu Hause. Hoffentlich klappt es diesmal. Übrigens, ich habe deinen Pullover gefunden. Irgendwie glaube ich ihm nicht mehr. Wahrscheinlich hast du recht. Plötzlich ging das Licht aus. Endlich ist es so weit! Ungefähr dreihundert Euro, höchstens vierhundert. Zumindest haben wir es versucht. Wenigstens hat er sich entschuldigt. Seitdem haben wir keinen Kontakt mehr. Überall lagen Sachen herum. Nichts davon ist wahr. Jedes Mal das Gleiche. Etwas Ähnliches ist mir auch schon passiert. Dieser Brief enthält vertrauliche Informationen. Achtung: Nicht weitergeben! Wichtig: Vor dem Öffnen lesen.|eins, zwei, drei, vier, fünf, sechs, sieben, acht, neun, zehn, elf, zwölf, zwanzig, dreißig, hundert, tausend, Million, erste, zweite, dritte, letzte, halb, ganz, viel, mehr, weniger, groß, größer, klein, neu, alt, jung, gut, besser, schlecht, schnell, langsam, früh, spät, heute, gestern, morgen, übermorgen, jetzt, sofort, nachher, immer, oft, selten, nie, links, rechts, oben, unten, vorne, hinten, draußen, rot, blau, grün, gelb, schwarz, weiß|Rechnungsnummer: 2025-0815, Kundennummer: 123456, Bestellung vom 03.11.2025, Lieferung bis 15.11., Summe: 89,99 € inkl. 19 % MwSt.|😀|😂|😊|❤️|👍|🙏|😘|🎉|😅|🥰|😢|🤔|👋|✅|❌|Danke! 😊|Ich dich auch ❤️|Super 👍|Geburtsdatum: 01.01.1990, Personalausweis, Reisepass, Führerschein, Krankenversicherung, Steuernummer|Öffnungszeiten: Mo–Fr 9:00–18:00 Uhr, Sa 10:00–14:00 Uhr|
+Good morning! Did you sleep well?|Where are you?|I'm on my way.|Happy birthday!|No problem, take your time.|I don't know yet, I'll tell you later.|Are you free this weekend?|Please don't share this with anyone else.|Hey, I just wanted to say that I had a really great time last night. We should do that again soon. How about next Saturday? I could pick you up around seven. I've been thinking about what you said, and you were right. It doesn't matter how long it takes, as long as we try. I would rather stay at home and watch something. They didn't have enough money, so they had to sell their house. She's been working there since last year, but she isn't happy with it anymore. Maybe you can ask someone else who has more experience. These things happen, don't worry too much. The new account number, address, phone number and email are below. Everything else should be the same as before. Thanks again for your time, and please let us know which option you prefer. Which one would you choose? It might be better to look for another way. The government said on Monday that several companies will receive support during the following months. Although the results were good, the team was not able to finish the project without additional information. However, there are different reasons for this.|`;
 
 // --- Images ---
-  const MAX_BYTES = 1024 * 1024 * 1024; // for every file, before and after encryption
+  // 4 GB: WAV, AVI, WebP and MP4 cannot count further. Encrypted files are at most 2 % larger and still fit
+  const MAX_BYTES = 4000000000;
+  const MAX_SOUND = 1000000000; // sound has to be decoded in one piece
   const MAX_PREVIEW = 100 * 1024 * 1024; // larger images are not shown, only encrypted
+  // Files are kept in memory after selecting: small ones at once, larger ones while the password is typed
+  const COPY_NOW = 32000000, MAX_COPY = navigator.deviceMemory >= 8 ? 1000000000 : 250000000;
   class FileError extends Error {} // its message is shown to the user
-  const TOO_LARGE = 'File too large (max. 1 GB).';
+  const TOO_LARGE = 'File too large (max. 4 GB).';
+  const UNREADABLE = 'File could not be read.', NO_MEMORY = 'Not enough memory.';
+  const isUnreadable = err => ['NotReadableError','NotFoundError'].includes(err.name); // moved, changed or not on the device
   const SIG = [137,80,78,71,13,10,26,10];
   const UserError = Error;
   const isPng = b => SIG.every((v, i) => b[i] === v);
   const isGif = b => ascii(b, 0, 4) === 'GIF8';
   const isWebp = b => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP';
+  const isImage = b => isPng(b) || isGif(b) || isWebp(b) || (b[0] === 0xFF && b[1] === 0xD8) || ascii(b, 0, 2) === 'BM'
+    || ['II*\0','MM\0*'].includes(ascii(b, 0, 4)) || (ascii(b, 4, 4) === 'ftyp' && !videoKind(b)); // JPEG, BMP, TIFF, HEIC/AVIF
   const pipe = async (blob, transform) =>
     new Uint8Array(await new Response(blob.stream().pipeThrough(transform)).arrayBuffer());
   const ascii = (b, i, n) => String.fromCharCode(...b.subarray(i, i + n));
@@ -679,13 +926,21 @@ const CRC = Array.from({length:256}, (_, n) => {
   for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
   return n | 0;
 });
+const CRC8 = [CRC]; // for 8 bytes at a time
+for (let k = 1; k < 8; k++) CRC8.push(CRC8[k-1].map(n => CRC[n & 255] ^ n >>> 8));
+const [T0, T1, T2, T3, T4, T5, T6, T7] = CRC8.map(x => Int32Array.from(x));
 function chunk(type, data){
   const out = new Uint8Array(12 + data.length), v = new DataView(out.buffer);
   v.setUint32(0, data.length);
   for (let i = 0; i < 4; i++) out[4+i] = type.charCodeAt(i);
   out.set(data, 8);
   let c = -1;
-  for (let i = 4; i < 8 + data.length; i++) c = CRC[(c ^ out[i]) & 255] ^ (c >>> 8);
+  let i = 4;
+  for (const end = data.length; i < end; i += 8){
+    c ^= out[i] | out[i+1] << 8 | out[i+2] << 16 | out[i+3] << 24;
+    c = T7[c & 255] ^ T6[c >>> 8 & 255] ^ T5[c >>> 16 & 255] ^ T4[c >>> 24] ^ T3[out[i+4]] ^ T2[out[i+5]] ^ T1[out[i+6]] ^ T0[out[i+7]];
+  }
+  for (; i < 8 + data.length; i++) c = T0[(c ^ out[i]) & 255] ^ (c >>> 8);
   v.setUint32(8 + data.length, ~c);
   return out;
 }
@@ -753,6 +1008,7 @@ async function* noisePixels(blob){
   const row = new Uint8Array(stride + 1), above = new Uint8Array(stride);
   const lines = Math.max(1, Math.min(h, Math.floor(4194304 / (w * 3))));
   let filled = 0, y = 0, out = null, o = 0;
+  try {
   while (y < h){
     const { value, done } = await stream.read();
     if (done) throw bad;
@@ -776,6 +1032,7 @@ async function* noisePixels(blob){
       if (o === out.length){ yield out; out = null; }
     }
   }
+  } finally { stream.cancel().catch(() => {}); }
 }
 async function* pngChunks(read, size){
   for (let at = 8; at + 12 <= size;){
@@ -791,14 +1048,13 @@ async function* pngChunks(read, size){
   class BitWriter {
     constructor(size = 4096){ this.data = new Uint8Array(size); this.length = 0; this.acc = 0; this.count = 0; }
     put(value, bits){ // at most 24 bits
-      this.acc |= value << this.count; this.count += bits;
-      while (this.count >= 8){
-        if (this.length === this.data.length){
-          const larger = new Uint8Array(this.data.length * 2);
-          larger.set(this.data); this.data = larger;
-        }
-        this.data[this.length++] = this.acc & 255; this.acc >>>= 8; this.count -= 8;
+      let acc = this.acc | value << this.count, count = this.count + bits;
+      if (this.length + 4 > this.data.length){
+        const larger = new Uint8Array(this.data.length * 2);
+        larger.set(this.data); this.data = larger;
       }
+      while (count >= 8){ this.data[this.length++] = acc & 255; acc >>>= 8; count -= 8; }
+      this.acc = acc; this.count = count;
     }
     finish(){ if (this.count) this.put(0, 8 - this.count); return this.data.subarray(0, this.length); }
   }
@@ -1003,12 +1259,14 @@ async function* pngChunks(read, size){
     }
     out.put(0, isMain ? 2 : 1); // no colour cache, one set of codes
     const [green, red, blue, alpha, far] = counts.map(c => writeCode(out, c));
-    const run = { ...green, offset: 256 };
+    const run = { ...green, offset: 256 }, onlyGreen = ![red, blue, alpha].some(c => c.lengths.some(n => n)); // palette
     far.offset = 0;
     for (let step = 0, i = 0; step < steps; step++){
       if (lengths[step]){ putPrefixed(run, lengths[step]); putPrefixed(far, near(distances[step])); i += lengths[step]; continue; }
       const x = px[i++], r = x & 255, g = x >> 8 & 255, b = x >> 16 & 255, a = x >>> 24;
-      out.put(green.codes[g], green.lengths[g]); out.put(red.codes[r], red.lengths[r]);
+      out.put(green.codes[g], green.lengths[g]);
+      if (onlyGreen) continue;
+      out.put(red.codes[r], red.lengths[r]);
       out.put(blue.codes[b], blue.lengths[b]); out.put(alpha.codes[a], alpha.lengths[a]);
     }
   }
@@ -1035,8 +1293,10 @@ async function* pngChunks(read, size){
       // Up to 16 colours: several pixels share one
       const pack = palette.length <= 2 ? 3 : palette.length <= 4 ? 2 : palette.length <= 16 ? 1 : 0;
       const width = Math.ceil(w / (1 << pack)), packed = new Uint32Array(width * h), bits = 8 >> pack;
+      let colour = px[0], number = index.get(colour);
       for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++){
-        packed[y * width + (x >> pack)] |= index.get(px[i]) << 8 + (x & (1 << pack) - 1) * bits;
+        if (px[i] !== colour){ colour = px[i]; number = index.get(colour); }
+        packed[y * width + (x >> pack)] |= number << 8 + (x & (1 << pack) - 1) * bits;
       }
       writePixels(out, packed, width, true);
       return out.finish();
@@ -1046,7 +1306,8 @@ async function* pngChunks(read, size){
     const blocks = Math.ceil(w / 512) * Math.ceil(h / 512);
     writePixels(out, new Uint32Array(blocks).fill(0xFF000B00), Math.ceil(w / 512), false);
     out.put(0, 1);
-    const plain = px.map(x => { const g = x >> 8 & 255; return minus(x, g | g << 16); }), rest = new Uint32Array(px.length);
+    const plain = new Uint32Array(px.length), rest = new Uint32Array(px.length);
+    for (let i = 0; i < px.length; i++){ const x = px[i], g = x >> 8 & 255; plain[i] = minus(x, g | g << 16); }
     const apart = (x, y) => Math.abs((x & 255) - (y & 255)) + Math.abs((x >> 8 & 255) - (y >> 8 & 255)) +
       Math.abs((x >> 16 & 255) - (y >> 16 & 255)) + Math.abs((x >>> 24) - (y >>> 24));
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++){
@@ -1061,11 +1322,45 @@ async function* pngChunks(read, size){
     return out.finish();
   }
 
+  // Unchanged pixels transparent (`changes`) or repeated (`whole`): whichever is smaller
+  function encodeSmallest(whole, changes, w, h, both){
+    const data = encodePicture(changes || whole, w, h), other = both ? encodePicture(whole, w, h) : data;
+    return (other.length < data.length ? other : data).slice();
+  }
+  // Background workers: do the same job for many pieces on all processor cores. They only know what
+  // they are given, so they get the source code of `job` and of everything it uses
+  const cores = () => Math.min(8, navigator.hardwareConcurrency || 2);
+  function crew(count, job, ...uses){
+    const url = URL.createObjectURL(new Blob([[...uses, job, `onmessage = e => postMessage(${job.name}(...e.data));`].join('\n')], { type: 'text/javascript' }));
+    const workers = [], here = open => { try { open.resolve(job(...open.data)); } catch (err){ open.reject(err); } };
+    for (let i = 0; i < count; i++){
+      try {
+        const worker = new Worker(url), jobs = [];
+        worker.onmessage = e => jobs.shift().resolve(e.data);
+        worker.onerror = () => { workers.splice(workers.findIndex(x => x.jobs === jobs), 1); jobs.splice(0).forEach(here); };
+        workers.push({ worker, jobs });
+      } catch (_e){ break; } // not allowed here: without them
+    }
+    return {
+      run: (...data) => new Promise((resolve, reject) => {
+        const next = workers.reduce((x, y) => !x || y.jobs.length < x.jobs.length ? y : x, null);
+        if (!next) return here({ data, resolve, reject });
+        next.jobs.push({ data, resolve, reject }); next.worker.postMessage(data);
+      }),
+      close(){ workers.forEach(x => x.worker.terminate()); URL.revokeObjectURL(url); }
+    };
+  }
+
   // pictures: async sequence of { screen, ms } with the complete visible picture each time
   async function toAnimatedWebp({ w, h, plays, icc, frames }, pictures, progress = () => {}){
     if (w > 16384 || h > 16384) throw new Error('Too large.');
+    progress(0);
     const store = blobStore();
-    let last = null, alpha = false, count = 0, pause = performance.now();
+    const count = w * h * frames.length < 2000000 ? 0 : cores(), jobs = [], pool = crew(count, encodeSmallest,
+      `const REVERSED = new Uint8Array([${REVERSED}]), minus = ${minus};`, BitWriter, codeLengths, huffmanCodes, writeCode, findRepeats, writePixels, encodePicture);
+    let last = null, alpha = false, done = 0, pause = performance.now();
+    const finishFrame = async () => { const { data, ...frame } = jobs.shift(); store.add(webpFrame({ ...frame, data: await data })); progress(++done / frames.length); };
+    try {
     for await (const { screen, ms } of pictures){
       let x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1, blend = false;
       if (last){ // only the changed area
@@ -1083,17 +1378,15 @@ async function* pngChunks(read, size){
         whole[o] = screen[i];
         if (blend && screen[i] !== last[i]){ changes[o] = screen[i]; changed++; }
       }
-      let data = encodePicture(blend ? changes : whole, W, H);
-      if (blend && changed * 10 > W * H){ // unchanged pixels transparent or repeated: whichever is smaller
-        const other = encodePicture(whole, W, H);
-        if (other.length < data.length && whole.every(x => x >>> 24 === 255)) data = other;
-      }
+      const both = blend && changed * 10 > W * H && whole.every(x => x >>> 24 === 255);
       alpha = alpha || blend || screen.some(x => x >>> 24 !== 255);
-      store.add(webpFrame({ x: x0, y: y0, w: W, h: H, ms: Math.min(0xFFFFFF, ms), blend, data }));
+      jobs.push({ x: x0, y: y0, w: W, h: H, ms: Math.min(0xFFFFFF, ms), blend, data: pool.run(whole, blend ? changes : null, W, H, both) });
       last = screen.slice();
-      progress(++count / frames.length);
+      if (jobs.length > 2 * count) await finishFrame();
       if (performance.now() - pause > 100){ await wait(0); pause = performance.now(); } // keeps the page responsive
     }
+    while (jobs.length) await finishFrame();
+    } finally { pool.close(); }
     return store.finish([webpHead(w, h, Math.min(65535, plays), store.size, icc, alpha)], [], 'image/webp');
   }
   // Browsers show very short GIF/PNG frames for 0.1 s; written out so that every program does
@@ -1247,7 +1540,7 @@ async function* pngChunks(read, size){
 
 // --- Videos: the file itself is encrypted, picture and sound are never re-encoded ---
   // Large files are read piece by piece, never as a whole
-  const STEP = 16777216;
+  const STEP = 33554432;
   function reader(blob, ahead = 1048576){
     let start = 0, data = new Uint8Array(0);
     return async (at, size) => {
@@ -1500,11 +1793,10 @@ async function* pngChunks(read, size){
   //   MP4, MOV, MKV  H.264 with uncompressed blocks (I_PCM), 384 bytes
   //   WebM           VP8, the encrypted bytes are the compressed picture data itself, 288 bytes
   //   AVI            uncompressed RGB, 768 bytes
-  // written, extra: size in the file per block and per picture
   const VIDEO = {
-    mp4: { type: 'video/mp4', block: 384, written: 386, extra: 100 }, mov: { type: 'video/quicktime', block: 384, written: 386, extra: 100 },
-    mkv: { type: 'video/x-matroska', block: 384, written: 386, extra: 100 }, webm: { type: 'video/webm', block: 288, written: 288, extra: 1900 },
-    avi: { type: 'video/x-msvideo', block: 768, written: 768, extra: 100 }
+    mp4: { type: 'video/mp4', block: 384 }, mov: { type: 'video/quicktime', block: 384 },
+    mkv: { type: 'video/x-matroska', block: 384 }, webm: { type: 'video/webm', block: 288 },
+    avi: { type: 'video/x-msvideo', block: 768 }
   };
   const FPS = 30;
   function videoKind(b){
@@ -1540,7 +1832,7 @@ async function* pngChunks(read, size){
     // The bytes 00 00 00-03 must not occur in H.264: a 03 is put in between
     const parts = [new Uint8Array([0, 0, 0, 0, 0x65])];
     let from = 0;
-    for (let i = 2; i < raw.length; i++) if (raw[i] <= 3 && raw[i-1] === 0 && raw[i-2] === 0 && i - from >= 2){
+    for (let i = raw.indexOf(0) + 2; i > 1 && i < raw.length; i = raw.indexOf(0, i - 1) + 2) if (raw[i] <= 3 && raw[i-1] === 0 && i - from >= 2){
       parts.push(raw.subarray(from, i), new Uint8Array([3]));
       from = i;
     }
@@ -1552,8 +1844,8 @@ async function* pngChunks(read, size){
   function unpackH264(frame, odd){
     const data = frame.subarray(5), head = pictureHead(odd), raw = new Uint8Array(data.length);
     let from = 0, n = 0;
-    for (let i = 2; i < data.length; i++) if (data[i] === 3 && data[i-1] === 0 && data[i-2] === 0){ // takes the 03 out again
-      raw.set(data.subarray(from, i), n); n += i - from; from = ++i;
+    for (let i = data.indexOf(0) + 2; i > 1 && i < data.length; i = data.indexOf(0, i - 1) + 2) if (data[i] === 3 && data[i-1] === 0){ // takes the 03 out again
+      raw.set(data.subarray(from, i), n); n += i - from; from = ++i; i++;
     }
     raw.set(data.subarray(from), n); n += data.length - from;
     const blocks = (n - head.length + 1) / 386;
@@ -1628,7 +1920,7 @@ async function* pngChunks(read, size){
       size: 0,
       add(data){
         parts.push(data); waiting += data.length; this.size += data.length;
-        if (waiting >= 4 * STEP){ blobs.push(new Blob(parts)); parts = []; waiting = 0; }
+        if (waiting >= 2 * STEP){ blobs.push(new Blob(parts)); parts = []; waiting = 0; }
       },
       finish(before, after, type){ return new Blob([...before, ...blobs, ...parts, ...after], { type }); }
     };
@@ -1640,10 +1932,10 @@ async function* pngChunks(read, size){
     const head = webm ? vp8Head(w, h) : null;
     let filled = 0;
     const put = () => {
-      const i = sizes.length, data = kind === 'avi' ? picture : webm ? join([head, picture]) : packH264(picture, i & 1);
-      sizes.push(data.length);
+      const i = sizes.length, data = kind === 'avi' ? picture : webm ? null : packH264(picture, i & 1);
+      sizes.push(webm ? head.length + picture.length : data.length);
       store.add(kind === 'avi' ? join([toAscii('00db'), u32le(data.length), data]) : kind === 'mkv' || webm
-        ? element('1F43B675', element('E7', u32be(Math.round(i * 1000 / FPS))), element('A3', [0x81, 0, 0, 0x80], data)) : data);
+        ? element('1F43B675', element('E7', u32be(Math.round(i * 1000 / FPS))), element('A3', [0x81, 0, 0, 0x80], ...(webm ? [head, picture] : [data]))) : data);
     };
     return {
       add(bytes){
@@ -1747,7 +2039,7 @@ async function* pngChunks(read, size){
     return null;
   }
 
-  // Start and format of the first MP3 or AAC frame, confirmed by the frame after it
+  // Start and format of the first MP3 or AAC frame, confirmed by the frames after it
   function firstFrame(b){
     const frame = p => {
       const x = b[p+1], y = b[p+2];
@@ -1763,8 +2055,10 @@ async function* pngChunks(read, size){
       return { kind: 'mp3', channels: b[p+3] >> 6 === 3 ? 1 : 2, rate, size: Math.floor((version === 3 ? 144000 : 72000) * kbits / rate) + (y >> 1 & 1) };
     };
     for (let p = 0; p + 6 < b.length; p++){
-      const x = frame(p), next = x && x.size > 6 && frame(p + x.size);
-      if (next && next.kind === x.kind && next.rate === x.rate) return { ...x, at: p };
+      const x = frame(p);
+      let same = 0;
+      for (let q = p, y = x; y && y.size > 6 && y.kind === x.kind && y.rate === x.rate && same < 5; y = frame(q)){ q += y.size; same++; }
+      if (same === 5 || (same > 1 && p === 0)) return { ...x, at: p };
     }
     return null;
   }
@@ -1853,10 +2147,11 @@ async function* pngChunks(read, size){
 
   // Decodes at the original sampling rate, so nothing is resampled. 16 and 24 bit sound (FLAC,
   // ALAC) keeps its exact numbers, MP3 and the like keep all decoded decimals (32 bit)
-  async function toWav(blob){
+  async function toWav(blob, progress = () => {}){
     const type = soundType(new Uint8Array(await blob.slice(0, 128).arrayBuffer()));
     const length = await soundLength(blob.slice(0, blob.size, type)), format = await soundFormat(blob), rate = format.rate;
-    if (length * rate * format.channels * 4 > MAX_BYTES) throw new FileError(TOO_LARGE);
+    if (length * rate * format.channels * 4 > MAX_SOUND) throw new Error('Too long.');
+    progress(.1, .7, blob.size / 6000);
     const sound = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await blob.arrayBuffer());
     // Damaged files are sometimes only decoded up to the damage (length of plain AAC and MP3: a guess)
     const missing = length - sound.duration;
@@ -1884,13 +2179,15 @@ async function* pngChunks(read, size){
         }
       });
       store.add(out);
+      progress(.7 + .3 * (from + n) / sound.length);
+      await wait(0);
     }
     return wavFile(wavHead(wavFormat(channels, rate, bits, bits === 32), store.size), [store.finish([], [], '')], store.size);
   }
 
   // The source to encrypt, null if the file is not audio. `kind`: it is inside an MP4 or Matroska file
   async function openAudio(file, kind){
-    const ready = blob => ({ ...patched(blob, 'wav', []), preview: blob });
+    const ready = blob => ({ ...patched(blob, 'wav', []), preview: blob, wav: blob });
     const wav = kind ? null : await parseWav(file);
     if (wav && wav.plain){
       return { ...ready(wavFile(wavHead(wav.format, wav.size), [file.slice(wav.at, wav.at + wav.size)], wav.size)), preview: file.slice(0, file.size, 'audio/wav') };
@@ -1941,7 +2238,8 @@ async function* pngChunks(read, size){
 
   // Videos and audio as a source to encrypt, null for everything else
   async function openMedia(file){
-    const kind = videoKind(new Uint8Array(await file.slice(0, 128).arrayBuffer()));
+    const start = new Uint8Array(await file.slice(0, 128).arrayBuffer()), kind = videoKind(start);
+    if (isImage(start)) return null;
     try { if (kind) return await openVideo(file, kind); }
     catch (err){ if (err.message !== NOT_VIDEO || kind === 'avi') throw err; }
     return openAudio(file, kind);
@@ -1958,7 +2256,153 @@ async function* pngChunks(read, size){
     for (let p = 0; wav && p < wav.size; p += STEP) yield new Uint8Array(await blob.slice(wav.at + p, wav.at + Math.min(wav.size, p + STEP)).arrayBuffer());
   }
 
+// --- WAV: takes up about half the space inside the encrypted file, without loss ---
+  // Every sample is guessed from the ones before it (straight line, curve …). Only the small
+  // differences are written, with as few bits as they need. Returns null if that saves nothing
+  function packSound(bytes, channels, width){
+    const frames = bytes.length / (channels * width), out = new Uint8Array(bytes.length + 64), tracks = [];
+    if (!Number.isInteger(frames) || frames < 16) return null;
+    let at = 0, acc = 0, count = 0, mode = 0;
+    const put = (value, bits) => { // at most 24 bits
+      acc |= value << count; count += bits;
+      while (count > 7){ out[at++] = acc; acc >>>= 8; count -= 8; }
+    };
+    for (let c = 0; c < channels; c++){
+      const t = new Int32Array(frames);
+      for (let i = 0, p = c * width; i < frames; i++, p += channels * width){
+        t[i] = width === 2 ? (bytes[p] | bytes[p+1] << 8) << 16 >> 16 : (bytes[p] << 8 | bytes[p+1] << 16 | bytes[p+2] << 24) >> 8;
+      }
+      tracks.push(t);
+    }
+    if (channels === 2){ // left and right are often alike: one of them is replaced by the difference
+      const [left, right] = tracks, side = left.map((x, i) => x - right[i]);
+      const rough = t => { let sum = 0; for (let i = 2; i < frames; i += 3) sum += Math.abs(t[i] - 2 * t[i-1] + t[i-2]); return sum; };
+      const l = rough(left), r = rough(right), s = rough(side);
+      if (s < Math.max(l, r)){ mode = l < r ? 1 : 2; tracks[mode === 1 ? 1 : 0] = side; }
+    }
+    put(mode, 2);
+    for (const t of tracks){
+      let all = 0;
+      for (let i = 0; i < frames; i++) all |= t[i];
+      const empty = all ? 31 - Math.clz32(all & -all) : 0; // lowest bits that are never used
+      if (empty) for (let i = 0; i < frames; i++) t[i] >>= empty;
+      const sums = [0, 0, 0, 0, 0];
+      for (let i = 4; i < frames; i += 2){
+        const a = t[i], b = t[i-1], c = t[i-2], d = t[i-3], e = t[i-4];
+        sums[0] += Math.abs(a); sums[1] += Math.abs(a - b); sums[2] += Math.abs(a - 2*b + c);
+        sums[3] += Math.abs(a - 3*b + 3*c - d); sums[4] += Math.abs(a - 4*b + 6*c - 4*d + e);
+      }
+      const order = sums.indexOf(Math.min(...sums)), rest = new Uint32Array(frames);
+      put(empty, 5); put(order, 3);
+      for (let i = 0; i < frames; i++){
+        const o = i < order ? i : order, b = t[i-1], c = t[i-2], d = t[i-3];
+        const x = t[i] - (o === 0 ? 0 : o === 1 ? b : o === 2 ? 2*b - c : o === 3 ? 3*b - 3*c + d : 4*b - 6*c + 4*d - t[i-4]);
+        rest[i] = x << 1 ^ x >> 31;
+      }
+      for (let i = 0; i < frames; i += 256){
+        const end = Math.min(frames, i + 256);
+        let sum = 0;
+        for (let j = i; j < end; j++) sum += rest[j];
+        const k = 31 - Math.clz32(sum / (end - i) * .7 + 1); // usual size of a difference in bits
+        put(k, 5);
+        for (let j = i; j < end; j++){
+          const x = rest[j], q = x >>> k;
+          if (q > 19){ put(0xFFFFF, 20); put(x & 65535, 16); put(x >>> 16, 16); } // rare: written out
+          else {
+            put((1 << q) - 1, q + 1);
+            if (k > 16){ put(x & 65535, 16); put(x >>> 16 & (1 << k - 16) - 1, k - 16); } else put(x & (1 << k) - 1, k);
+          }
+          if (at >= bytes.length) return null;
+        }
+      }
+    }
+    put(0, 7);
+    return at < bytes.length ? out.slice(0, at) : null;
+  }
+  function unpackSound(data, channels, width, size){
+    const frames = size / (channels * width), out = new Uint8Array(size), tracks = [];
+    let at = 0, acc = 0, count = 0;
+    const get = bits => { // at most 24 bits
+      while (count < bits){ acc |= data[at++] << count; count += 8; }
+      const value = acc & (1 << bits) - 1;
+      acc >>>= bits; count -= bits;
+      return value;
+    };
+    const mode = get(2);
+    for (let n = 0; n < channels; n++){
+      const t = new Int32Array(frames), empty = get(5), order = get(3);
+      for (let i = 0, k = 0; i < frames; i++){
+        if (!(i & 255)) k = get(5);
+        let q = 0, x;
+        while (q < 20 && get(1)) q++;
+        if (q === 20){ x = get(16); x |= get(16) << 16; }
+        else { x = q << k; if (k > 16){ x |= get(16); x |= get(k - 16) << 16; } else x |= get(k); }
+        const o = i < order ? i : order, b = t[i-1], c = t[i-2], d = t[i-3];
+        t[i] = (x >>> 1 ^ -(x & 1)) + (o === 0 ? 0 : o === 1 ? b : o === 2 ? 2*b - c : o === 3 ? 3*b - 3*c + d : 4*b - 6*c + 4*d - t[i-4]);
+      }
+      if (empty) for (let i = 0; i < frames; i++) t[i] <<= empty;
+      tracks.push(t);
+    }
+    const [x, y] = tracks;
+    if (mode === 1) for (let i = 0; i < frames; i++) y[i] = x[i] - y[i];
+    if (mode === 2) for (let i = 0; i < frames; i++) x[i] += y[i];
+    tracks.forEach((t, c) => {
+      for (let i = 0, p = c * width; i < frames; i++, p += channels * width){
+        out[p] = t[i]; out[p+1] = t[i] >> 8;
+        if (width === 3) out[p+2] = t[i] >> 16;
+      }
+    });
+    return out;
+  }
+
+  const SOUND = 'SND1'; // mark, length of the format, format, size of the samples, then pieces with their length
+  const pieceSize = format => 65536 * (format[12] | format[13] << 8);
+  async function packWav(blob, progress){
+    const { format, at, size } = await parseWav(blob), code = format[0] === 0xFE ? format[24] : format[0];
+    const channels = format[2] | format[3] << 8, width = (format[14] | format[15] << 8) / 8;
+    if (code !== 1 || (width !== 2 && width !== 3) || channels > 8 || format[12] !== channels * width || size < 50000) return null;
+    const read = reader(blob, STEP), store = blobStore(), step = pieceSize(format), jobs = [];
+    const pool = crew(size > 1000000 ? cores() : 0, packSound);
+    const finishPiece = async () => {
+      const { piece, job } = jobs.shift(), data = await job || piece;
+      store.add(join([u32le(data.length), data]));
+    };
+    store.add(join([toAscii(SOUND), [format.length], format, u32le(size)]));
+    try {
+      for (let p = 0; p < size; p += step){
+        const piece = (await read(at + p, Math.min(step, size - p))).slice();
+        jobs.push({ piece, job: pool.run(piece, channels, width) });
+        if (jobs.length > 2 * cores()) await finishPiece();
+        if (p > 20 * step && store.size > .95 * (p - jobs.length * step)) return null; // noise: not worth it
+        progress(p / size);
+      }
+      while (jobs.length) await finishPiece();
+    } finally { pool.close(); }
+    return store.size < size ? store.finish([], [], '') : null;
+  }
+  async function unpackWav(blob, progress){
+    const read = reader(blob, STEP), length = (await read(4, 1))[0], format = (await read(5, length)).slice();
+    const size = new DataView((await read(5 + length, 4)).slice().buffer).getUint32(0, true), step = pieceSize(format), jobs = [];
+    const store = blobStore(), pool = crew(size > 1000000 ? cores() : 0, unpackSound);
+    try {
+      for (let p = 0, at = 9 + length; p < size; p += step){
+        const whole = Math.min(step, size - p), n = new DataView((await read(at, 4)).slice().buffer).getUint32(0, true), data = (await read(at + 4, n)).slice();
+        jobs.push(n === whole ? data : pool.run(data, format[2], (format[14] | format[15] << 8) / 8, whole));
+        if (jobs.length > 2 * cores()) store.add(await jobs.shift());
+        progress(p / size);
+        at += 4 + n;
+      }
+      while (jobs.length) store.add(await jobs.shift());
+    } finally { pool.close(); }
+    return wavFile(wavHead(format, size), [store.finish([], [], '')], size);
+  }
+
 // --- Metadata removal (colour profile and orientation are kept) ---
+  async function isWhole(png){
+    let first = '', last = '';
+    for await (const x of pngChunks(reader(png, 65536), png.size)){ first = first || x.type; last = x.type; }
+    return first === 'IHDR' && last === 'IEND';
+  }
   // Static PNG: only the parts that matter are copied, no pixel is touched. Animated: null
   async function cleanPng(blob){
     const keep = ['IHDR','PLTE','IDAT','IEND','tRNS','iCCP','sRGB','gAMA','cHRM'], ranges = [[0, 8]];
@@ -2060,7 +2504,7 @@ async function* pngChunks(read, size){
   // Head: salt (16 bytes), start of the IVs (7). Then the blocks, each with its own tag. The IV
   // of a block contains its number and whether it is the last one: swapped, missing or cut off
   // blocks are noticed like any other change.
-  const FORMAT = Object.freeze({ rounds: 1000000, head: 23, block: 4194304, tag: 16, jobs: 4 });
+  const FORMAT = Object.freeze({ head: 23, block: 4194304, tag: 16, jobs: 4 });
   const blockSettings = (head, number, last) => {
     const iv = new Uint8Array(12);
     iv.set(head.subarray(16));
@@ -2082,24 +2526,30 @@ async function* pngChunks(read, size){
     const frames = Math.max(least, Math.ceil(needed / (w * h * unit))); // rounding may have saved some
     const total = sound ? 17640 * Math.max(10, Math.ceil(needed / 17640)) : w * h * unit * frames; // 17640: 0.1 seconds
     return {
-      total, bytes: video ? frames * (w * h * video.written + video.extra) : total + frames * 300 + h + Math.ceil(total / 10000),
+      total,
       sink: () => video ? noiseVideo(kind, w, h) : sound ? noiseSound(total) : animated ? noiseWebp(w, h) : noisePng(w, h)
     };
   }
-  // The size of the encrypted file is known before anything is encrypted
-  function checkSize(source){
-    if (plan(source).bytes * 1.001 + 8192 > MAX_BYTES) throw new FileError('File too large (over 1 GB when encrypted).');
+  // Large results are kept on the disk by the browser. Was there enough room?
+  async function stored(blob){
+    try { await blob.slice(-1).arrayBuffer(); } catch (_e){ throw new FileError(NO_MEMORY); }
+    return blob;
   }
 
   async function encryptImage(file, password, progress = () => {}){
-    const head = crypto.getRandomValues(new Uint8Array(FORMAT.head)), keys = deriveKey(password, head.slice(0, 16), FORMAT.rounds);
+    const head = crypto.getRandomValues(new Uint8Array(FORMAT.head)), { salt, key: keys } = takeKey(password);
+    head.set(salt);
+    keys.catch(() => {});
     // Metadata is removed and images are converted here, before anything is encrypted
     let source = await openMedia(file), converted = 0;
     if (!source){
       const clean = await cleanImage(file, part => progress(converted = .9 * part));
       source = { ...patched(clean, '', []), animated: clean.type === 'image/webp' };
+    } else if (source.wav){
+      const packed = await packWav(source.wav, part => progress(converted = .7 * part));
+      if (packed) source = patched(await stored(packed), 'wav', []);
     }
-    checkSize(source);
+    if (source.size > MAX_BYTES) throw new FileError(TOO_LARGE);
     const { key, raw } = await keys;
     // Shape between 1:3 and 3:1, derived from the key
     const seed = new Uint8Array(await crypto.subtle.digest('SHA-256',
@@ -2124,15 +2574,25 @@ async function* pngChunks(read, size){
       progress(converted + (1 - converted) * (done + 1) / count);
     }
     add(crypto.getRandomValues(new Uint8Array(noise.total - written))); // at most 16 bytes
-    return sink.finish();
+    return stored(sink.finish());
   }
 
+  const isWave = b => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WAVE';
+  const noiseOf = (blob, first) => videoKind(first) ? noisePictures(blob, videoKind(first)) : isWave(first) ? noiseSamples(blob)
+    : isWebp(first) ? noiseFrames(blob) : noisePixels(blob);
+  // The salt of an encrypted file, from its beginning. Only pictures of very large animations need more than that
+  async function saltOf(blob){
+    const first = new Uint8Array(await blob.slice(0, 128).arrayBuffer());
+    for (const part of [blob.slice(0, 6000000), blob]){
+      try { for await (const bytes of noiseOf(part, first)) return bytes.slice(0, CONFIG.SALT_BYTES); } catch (_e){ /* cut off: all of it */ }
+    }
+    return new Uint8Array(0);
+  }
   async function decryptImage(blob, password, progress = () => {}){
-    const first = new Uint8Array(await blob.slice(0, 128).arrayBuffer()), kind = videoKind(first), sound = ascii(first, 8, 4) === 'WAVE';
-    const parts = kind ? noisePictures(blob, kind) : sound ? noiseSamples(blob) : isWebp(first) ? noiseFrames(blob) : noisePixels(blob);
+    const first = new Uint8Array(await blob.slice(0, 128).arrayBuffer()), sound = isWave(first), parts = noiseOf(blob, first);
 
     const queue = [], jobs = [], store = blobStore(), full = FORMAT.block + FORMAT.tag;
-    let waiting = 0, head = null, key = null, number = 0, left = 0, start = null, done = 0;
+    let waiting = 0, head = null, key = null, number = 0, left = 0, start = null, done = 0, share = 1;
     const take = n => {
       const out = new Uint8Array(n);
       for (let p = 0; p < n;){
@@ -2155,16 +2615,17 @@ async function* pngChunks(read, size){
         left = new DataView(plain.buffer).getUint32(0);
         plain = plain.subarray(4);
         start = plain.slice(0, 128);
+        if (sound && ascii(start, 0, 4) !== 'RIFF') share = ascii(start, 0, 4) === SOUND ? .3 : .1; // the rest: converting to WAV
       }
       plain = plain.subarray(0, left); left -= plain.length;
       if (plain.length) store.add(plain);
-      progress(Math.min(1, done / blob.size));
+      progress(share * Math.min(1, done / blob.size));
     };
     for await (const part of parts){
       queue.push(part); waiting += part.length;
       if (!head && waiting >= FORMAT.head){
         head = take(FORMAT.head);
-        key = (await deriveKey(password, head.slice(0, 16), FORMAT.rounds)).key;
+        key = (await takeKey(password, head.slice(0, 16)).key).key;
       }
       while (head && waiting > full + FORMAT.tag){
         openBlock(full, false);
@@ -2176,12 +2637,13 @@ async function* pngChunks(read, size){
     while (jobs.length) await finishBlock();
     if (left) throw new Error('Incorrect password.');
 
-    const result = store.finish([], [], ''), as = type => result.slice(0, result.size, type), type = videoKind(start);
+    const result = await stored(store.finish([], [], '')), as = type => result.slice(0, result.size, type), type = videoKind(start);
     // Damaged, or too much for this browser: hand out the original file, never nothing
     const convert = (job, original) => job.catch(err => { console.error(err); return as(original); });
     if (sound){
+      if (ascii(start, 0, 4) === SOUND) return stored(await unpackWav(result, part => progress(.3 + .7 * part)));
       const wav = await parseWav(result);
-      return wav && wav.plain ? as('audio/wav') : convert(toWav(result), soundType(start));
+      return wav && wav.plain ? as('audio/wav') : convert(toWav(result, progress), soundType(start));
     }
     return type ? as(VIDEO[type].type) : isPng(start) ? as('image/png') : isWebp(start) ? as('image/webp') : convert(toPng(result), 'image/jpeg');
   }
@@ -2311,14 +2773,45 @@ async function* pngChunks(read, size){
     }
   });
 
+  // "ü" can be stored as one character or as u + dots, depending on the device: always the short form
   function getPassword(){
-    return realPw;
+    return realPw.normalize('NFC');
   }
 
   function clearPassword(){
     realPw = '';
+    ahead = null;
     pwField.value = '';
   }
+
+  // Computes the key in advance after a short pause in typing. Only one at a time, so that slow devices
+  // do not fall behind; if something has changed meanwhile, the next one follows
+  let prepareTimer = null, isPreparing = false, isOutdated = false;
+  function prepareLater(){
+    clearTimeout(prepareTimer);
+    if (ahead && ahead.password !== getPassword()) ahead = null;
+    prepareTimer = setTimeout(prepareKey, 250);
+  }
+  async function prepareKey(){
+    if (isPreparing){ isOutdated = true; return; }
+    const password = getPassword(), isNew = currentMode === 'plaintext', source = isNew ? null : image || mainField.value;
+    if (!password || toggleBtn.disabled || source === '') return;
+    if (ahead && ahead.password === password && ahead.isNew === isNew && ahead.source === source) return;
+    isPreparing = true;
+    try {
+      const salt = isNew ? crypto.getRandomValues(new Uint8Array(CONFIG.SALT_BYTES))
+        : image ? await saltOf(image) : decimalStringToBytes(source).slice(0, CONFIG.SALT_BYTES);
+      const isCurrent = !toggleBtn.disabled && password === getPassword() && isNew === (currentMode === 'plaintext');
+      if (isCurrent && salt.length === CONFIG.SALT_BYTES){
+        const next = ahead = { password, salt, isNew, source, began: performance.now(), isDone: false, key: deriveKey(password, salt) };
+        await next.key.then(() => { next.isDone = true; }, () => { if (ahead === next) ahead = null; });
+      }
+    } catch (_e){ /* it is computed after the click then */ }
+    isPreparing = false;
+    if (isOutdated){ isOutdated = false; prepareKey(); }
+  }
+  pwField.addEventListener('beforeinput', prepareLater);
+  pwField.addEventListener('input', prepareLater);
 
   function wait(ms){
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -2336,9 +2829,9 @@ async function* pngChunks(read, size){
 
   function updateCharCounter(){
     if (image){
-      const size = image.size >= 1048576
-        ? (image.size / 1048576).toFixed(2) + ' MB'
-        : Math.max(1, Math.round(image.size / 1024)) + ' KB';
+      const size = image.size >= 1000000 // units of 1000, like phones and Macs
+        ? (image.size / 1000000).toFixed(2) + ' MB'
+        : Math.max(1, Math.round(image.size / 1000)) + ' kB';
       const width = previewImg.naturalWidth || previewVideo.videoWidth, height = previewImg.naturalHeight || previewVideo.videoHeight;
       const seconds = Math.floor(previewAudio.duration);
       const dim = width ? ` (${width} × ${height} px)`
@@ -2382,25 +2875,58 @@ async function* pngChunks(read, size){
     saveLink.textContent = 'Save ' + ext.toUpperCase();
     saveLink.hidden = true;
     updateCharCounter();
+    prepareLater();
   }
+
+  async function copyLater(blob){
+    const store = blobStore(), stream = blob.stream().getReader();
+    try {
+      for (let part; !(part = await stream.read()).done; store.add(part.value)){
+        if (image !== blob || toggleBtn.disabled) return await stream.cancel();
+      }
+      const copy = store.finish([], [], blob.type);
+      await copy.slice(-1).arrayBuffer(); // was there enough room?
+      if (image === blob && !toggleBtn.disabled) image = copy;
+    } catch (_e){ /* it is read from the device then */ }
+  }
+
+  // What can be selected in each mode
+  const list = (types, endings) => [...types.split(' '), ...endings.split(' ').map(x => '.' + x)].join();
+  const ENCRYPTED_FILES = list('image/png image/webp video/mp4 video/quicktime video/webm video/x-matroska video/matroska video/x-msvideo '
+    + 'video/avi video/vnd.avi audio/wav audio/x-wav audio/wave audio/vnd.wave', 'png webp mp4 mov webm mkv avi wav');
+  const PLAIN_FILES = [ENCRYPTED_FILES, list('image/apng image/jpeg image/gif image/bmp image/x-ms-bmp image/avif video/x-m4v video/3gpp '
+    + 'audio/mpeg audio/mp3 audio/mp4 audio/x-m4a audio/m4a audio/aac audio/x-aac audio/aacp audio/flac audio/x-flac audio/ogg '
+    + 'application/ogg audio/opus audio/webm audio/x-matroska audio/aiff audio/x-aiff',
+    'jpg jpeg jfif gif bmp avif m4v 3gp mp3 m4a m4b aac flac ogg oga opus mka aif aiff aifc'),
+    ...(/Apple/.test(navigator.vendor) ? [list('image/heic image/heif audio/x-caf', 'heic heif caf')] : [])].join(); // only Safari can read these
 
   async function loadImage(file){
     if (!file || toggleBtn.disabled) return;
     statusMsg.classList.remove('is-visible');
+    let start = new Uint8Array(0);
     try {
       const plain = currentMode === 'plaintext';
-      if (file.size > MAX_BYTES) throw new FileError(TOO_LARGE);
-      const start = new Uint8Array(await file.slice(0, 128).arrayBuffer()), kind = videoKind(start);
+      if (file.size > (plain ? MAX_BYTES : 2 ** 32)) throw new FileError(TOO_LARGE);
+      // Phones can be slow to open a file: once is enough, and it may be moved or changed afterwards
+      if (file.size <= COPY_NOW) file = new Blob([await file.arrayBuffer()], { type: file.type });
+      if (!file.size) throw new FileError(UNREADABLE);
+      start = new Uint8Array(await file.slice(0, 128).arrayBuffer());
+      const kind = videoKind(start);
       const source = plain ? await openMedia(file) : null; // also checks if it can be read
-      if (plain) checkSize(source || { size: file.size, animated: isGif(start) || isWebp(start) });
       let blob = file;
-      if (source ? source.kind === 'wav' : ascii(start, 8, 4) === 'WAVE') blob = plain ? source.preview : file.slice(0, file.size, 'audio/wav');
+      if (!plain && !(kind || isWave(start) || isPng(start) || isWebp(start))) throw new FileError('Unsupported file.');
+      if (source ? source.kind === 'wav' : isWave(start)) blob = plain ? source.preview : file.slice(0, file.size, 'audio/wav');
       else if (kind) blob = file.slice(0, file.size, kind === 'mov' ? 'video/mp4' : VIDEO[kind].type);
-      else if (file.size <= MAX_PREVIEW || !(isPng(start) || isWebp(start))) (await createImageBitmap(file)).close();
+      else if (file.size <= MAX_PREVIEW || !(isPng(start) || isWebp(start))){
+        try { (await createImageBitmap(file)).close(); }
+        catch (err){ if (!isPng(start) || !await isWhole(file)) throw err; } // copied as it is, need not be shown
+      }
       mainField.value = '';
       setImage(blob);
+      if (blob.size > COPY_NOW && blob.size <= MAX_COPY) copyLater(blob);
     } catch (err){
-      showStatus(err instanceof FileError ? err.message : 'Unsupported file.', 'error');
+      const known = isPng(start) || isGif(start) || isWebp(start) || (start[0] === 0xFF && start[1] === 0xD8);
+      showStatus(err instanceof FileError ? err.message : isUnreadable(err) ? UNREADABLE : known ? 'File damaged.' : 'Unsupported file.', 'error');
       console.error(err);
     }
   }
@@ -2408,6 +2934,7 @@ async function* pngChunks(read, size){
   function updateModeUI(){
     const isDecrypt = currentMode === 'encrypted';
     toggleLabel.textContent = isDecrypt ? 'Decrypt' : 'Encrypt';
+    fileInput.accept = isDecrypt ? ENCRYPTED_FILES : PLAIN_FILES;
     mainField.placeholder = isDecrypt ? 'Enter text or add media …' : 'Enter text or add media …';
     mainField.classList.toggle('is-digits', isDecrypt);
     modeSwitch.classList.toggle('is-decrypt', isDecrypt);
@@ -2427,6 +2954,29 @@ async function* pngChunks(read, size){
     if (type !== 'info'){
       statusTimeout = setTimeout(() => statusMsg.classList.remove('is-visible'), 4200);
     }
+  }
+
+  // Whatever takes longer than a second shows how far it is, no matter what it is. Two steps give
+  // no progress of their own (computing the key, decoding sound): they are estimated from the time
+  function startMeter(text, size, keyTime){
+    const began = performance.now(), share = keyTime / (keyTime + size / 100000 + 1); // data: 100 MB per second
+    const soft = x => x < .8 ? x : 1 - .2 * Math.exp(4 - 5 * x); // never arrives too early
+    let base = 0, from = 0, to = share, at = began, ms = keyTime + 1, working = false, shown = 0;
+    const value = () => base + (1 - base) * (from + (to - from) * soft((performance.now() - at) / ms));
+    const show = part => {
+      const percent = Math.floor(100 * part);
+      if (performance.now() - began < 1000 || percent <= shown) return;
+      shown = percent;
+      statusMsg.textContent = `${text} ${percent} %`;
+    };
+    const timer = setInterval(() => show(Math.min(.99, value())), 100);
+    return {
+      set(part, next = part, time = 1){ // the step from `part` to `next` takes about `time` ms
+        if (!working){ base = part ? value() : 0; working = true; } // 0: starts together with the key
+        from = part; to = next; ms = time; at = performance.now();
+      },
+      stop(){ clearInterval(timer); show(1); }
+    };
   }
 
   async function animatedSwap(apply){
@@ -2450,6 +3000,7 @@ async function* pngChunks(read, size){
       mainField.setSelectionRange(newPos, newPos);
     }
     updateCharCounter();
+    prepareLater();
   });
 
   clearBtn.addEventListener('click', () => {
@@ -2464,7 +3015,11 @@ async function* pngChunks(read, size){
   fileInput.addEventListener('change', () => { loadImage(fileInput.files[0]); fileInput.value = ''; });
   const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
   window.addEventListener('dragover', e => {
-    if (hasFiles(e)){ e.preventDefault(); fieldWrap.classList.add('is-over'); }
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const type = e.dataTransfer.items && e.dataTransfer.items[0] ? e.dataTransfer.items[0].type : '';
+    if (type && !/^(image|video|audio)\//.test(type)) e.dataTransfer.dropEffect = 'none'; // documents etc.
+    else fieldWrap.classList.add('is-over');
   });
   window.addEventListener('dragleave', () => fieldWrap.classList.remove('is-over'));
   window.addEventListener('drop', e => {
@@ -2521,19 +3076,18 @@ async function* pngChunks(read, size){
     const encrypting = currentMode === 'plaintext';
     toggleBtn.disabled = true;
     modeOptions.forEach(btn => { btn.disabled = true; });
+    const text = encrypting ? 'Encrypting …' : 'Decrypting …', meter = startMeter(text, image ? image.size : 0, keyTimeLeft(password));
     try {
-      showStatus(encrypting ? 'Encrypting …' : 'Decrypting …', 'info');
+      showStatus(text, 'info');
       let result, apply;
       if (image){
-        const text = statusMsg.textContent, began = performance.now();
-        result = await (encrypting ? encryptImage : decryptImage)(image, password, part => {
-          if (performance.now() - began > 2000) statusMsg.textContent = text + ' ' + Math.floor(part * 100) + ' %';
-        });
+        result = await (encrypting ? encryptImage : decryptImage)(image, password, meter.set);
         apply = () => setImage(result);
       } else {
-        result = await (encrypting ? encryptMessage : decryptMessage)(content, password);
+        result = await (encrypting ? encryptMessage : decryptMessage)(content, password, meter.set);
         apply = () => { mainField.value = result; mainField.scrollTop = 0; updateCharCounter(); };
       }
+      meter.stop();
       saveLink.hidden = true;
       await animatedSwap(apply);
       currentMode = encrypting ? 'encrypted' : 'plaintext';
@@ -2557,16 +3111,21 @@ async function* pngChunks(read, size){
         );
       }
     } catch (err){
-      showStatus(err instanceof FileError ? err.message : encrypting ? 'Encryption failed.' : 'Incorrect password.', 'error');
+      meter.stop();
+      showStatus(err instanceof FileError ? err.message : isUnreadable(err) ? UNREADABLE : err instanceof RangeError ? NO_MEMORY : encrypting ? 'Encryption failed.' : 'Incorrect password.', 'error');
       console.error(err);
     } finally {
       toggleBtn.disabled = false;
       modeOptions.forEach(btn => { btn.disabled = false; });
+      TextModel.prepare();
+      if (encrypting) prepareLater(); // after an error the password is still there
     }
   });
 
   updateCharCounter();
   updateModeUI();
+  deriveKey('speed', new Uint8Array(16), 50000).catch(() => {}); // a few milliseconds: measures `keyTime`
+  TextModel.prepare();
 
 })();
 </script>
