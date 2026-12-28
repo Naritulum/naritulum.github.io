@@ -2966,7 +2966,7 @@ async function* pngChunks(read, size){
     const isDecrypt = currentMode === 'encrypted';
     toggleLabel.textContent = isDecrypt ? 'Decrypt' : 'Encrypt';
     fileInput.accept = isDecrypt ? ENCRYPTED_FILES : PLAIN_FILES;
-    mainField.placeholder = isDecrypt ? 'Enter encrypted text or add media …' : 'Enter text or add media …';
+    mainField.placeholder = isDecrypt ? 'Enter text or add media …' : 'Enter text or add media …';
     mainField.classList.toggle('is-digits', isDecrypt);
     modeSwitch.classList.toggle('is-decrypt', isDecrypt);
     modeOptions.forEach(btn => {
