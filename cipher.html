@@ -1,0 +1,3170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cipher</title>
+<link rel="icon" type="image/png" href="https://img.icons8.com/?size=1000&id=kDMAGBvpqAyW&format=png">
+<style>
+  /* Design tokens */
+  :root{
+    --bg-0:#05070d;
+    --bg-1:#0a1120;
+    --surface:rgba(20,28,48,0.55);
+    --surface-solid:#111a2e;
+    --surface-border:rgba(126,164,255,0.16);
+    --surface-border-strong:rgba(126,164,255,0.32);
+    --text-0:#e9edf9;
+    --text-1:#9aa6c3;
+    --text-2:#5b6684;
+    --accent-1:#3b82f6;
+    --accent-2:#22d3ee;
+    --accent-gradient:linear-gradient(135deg,var(--accent-1) 0%,var(--accent-2) 100%);
+    --danger:#f2726f;
+    --success:#34d399;
+    --info:#7ea6ff;
+    --radius-lg:20px;
+    --radius-md:14px;
+    --radius-sm:9px;
+    --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Helvetica Neue",Arial,sans-serif;
+    --font-mono:ui-monospace,SFMono-Regular,"SF Mono","Cascadia Code","Consolas","Liberation Mono",monospace;
+    --ease:cubic-bezier(.16,.84,.44,1);
+  }
+
+  *{box-sizing:border-box;}
+
+  body{
+    margin:0;
+    /* 100vh als Fallback für Browser ohne dvh-Unterstützung; 100dvh (dynamic
+       viewport height) berücksichtigt zusätzlich ein-/ausklappende
+       Adressleisten (mobil) und wird von neueren Browsern automatisch
+       bevorzugt, da die zweite Deklaration die erste überschreibt. Das ist
+       die eigentliche Ursache der F11-Unterschiede: 100vh weicht ohne
+       Vollbild vom tatsächlich sichtbaren Bereich ab, 100dvh nicht. */
+    min-height:100vh;
+    min-height:100dvh;
+    font-family:var(--font-ui);
+    color:var(--text-0);
+    background:var(--bg-0);
+    position:relative;
+    z-index:0;
+    display:flex;
+    flex-direction:column;
+    /* Zentrierung ausschließlich über margin:auto auf .app (siehe dort),
+       nicht über align-items/justify-content: letztere zentrieren zwar
+       optisch, machen bei Overflow aber den oberen Teil des Inhalts
+       unerreichbar (bekannter Flexbox-Bug) und lassen sich nicht robust
+       symmetrisch abfedern. margin:auto verhält sich stattdessen wie echtes
+       Blocklayout-Zentrieren: der freie Platz wird oben/unten *exakt*
+       gleich aufgeteilt, und bei Overflow kollabiert er gleichmäßig auf 0 –
+       das feste padding unten bleibt dabei in jedem Fall erhalten. */
+    padding:32px 16px;
+    -webkit-user-select:none;
+    user-select:none;
+  }
+
+  /* Hintergrund als fixierter, auf den Viewport bezogener Layer statt als
+     background auf body: dadurch unabhängig von der (mit viel Text wachsenden)
+     Seitenhöhe, kein Kacheln/Abschneiden mehr beim Scrollen, auch nicht mobil. */
+  body::before{
+    content:'';
+    position:fixed;
+    inset:0;
+    z-index:-1;
+    background:
+      radial-gradient(60% 50% at 18% 0%, rgba(59,130,246,0.16) 0%, transparent 60%),
+      radial-gradient(50% 45% at 100% 100%, rgba(34,211,238,0.10) 0%, transparent 60%),
+      var(--bg-0);
+    pointer-events:none;
+  }
+
+  .main-field,
+  #pwField{
+    -webkit-user-select:text;
+    user-select:text;
+  }
+
+  .app{
+    width:100%;
+    max-width:560px;
+    /* margin:auto (statt nur margin-top) auf allen vier Seiten: der
+       Flexbox-Container verteilt den verfügbaren Platz dadurch oben UND
+       unten zu exakt gleichen Teilen (kein einseitiges Nach-unten-Drücken
+       mehr). Wächst die Karte über den verfügbaren Platz hinaus, kollabieren
+       beide Margins gleichzeitig auf 0 – das körperliche padding des body
+       bleibt davon unberührt und garantiert weiterhin einen Mindestabstand
+       oben wie unten. */
+    margin:auto;
+  }
+
+  .app__header{
+    text-align:center;
+    margin-bottom:22px;
+  }
+
+  .app__header h1{
+    font-size:22px;
+    font-weight:600;
+    letter-spacing:0.01em;
+    margin:0 0 6px;
+    color:var(--text-0);
+  }
+
+  .card{
+    background:var(--surface);
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-lg);
+    padding:26px;
+    backdrop-filter:blur(18px) saturate(140%);
+    -webkit-backdrop-filter:blur(18px) saturate(140%);
+    box-shadow:0 30px 60px -20px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  .field-group{
+    margin-bottom:18px;
+  }
+
+  .textarea-wrap{
+    position:relative;
+    border-radius:var(--radius-md);
+    border:1px solid var(--surface-border);
+    background:rgba(6,10,20,0.55);
+    transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+
+  .textarea-wrap:focus-within{
+    border-color:var(--surface-border-strong);
+    box-shadow:0 0 0 3px rgba(59,130,246,0.14);
+  }
+
+  .main-field{
+    display:block;
+    width:100%;
+    min-height:180px;
+    resize:vertical;
+    padding:16px 44px 16px 16px;
+    border:none;
+    outline:none;
+    background:transparent;
+    color:var(--text-0);
+    font-family:var(--font-mono);
+    font-size:14px;
+    line-height:1.6;
+    white-space:pre-wrap;
+    word-break:normal;
+    overflow-wrap:anywhere;
+    border-radius:var(--radius-md);
+    transition:filter .28s var(--ease), opacity .28s var(--ease), transform .28s var(--ease);
+  }
+
+  .main-field.is-digits{
+    word-break:break-all;
+    overflow-wrap:break-word;
+  }
+
+  .main-field::placeholder{color:var(--text-2);}
+
+  .main-field.is-transitioning{
+    filter:blur(7px);
+    opacity:0;
+    transform:scale(.985);
+  }
+
+  .clear-btn{
+    position:absolute;
+    top:10px;
+    right:10px;
+    width:26px;
+    height:26px;
+    border:none;
+    border-radius:50%;
+    background:rgba(255,255,255,0.06);
+    color:var(--text-1);
+    font-size:13px;
+    line-height:1;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    transition:background .15s var(--ease), color .15s var(--ease), transform .15s var(--ease);
+  }
+  .clear-btn:hover{background:rgba(242,114,111,0.18); color:var(--danger);}
+  .clear-btn:active{transform:scale(0.9);}
+
+  .field-meta{
+    display:flex;
+    justify-content:flex-start;
+    margin-top:8px;
+    font-family:var(--font-mono);
+    font-size:11.5px;
+    letter-spacing:0.02em;
+    color:var(--text-1);
+  }
+
+  .pw-label{
+    display:block;
+    font-size:12px;
+    color:var(--text-1);
+    margin-bottom:7px;
+    letter-spacing:0.02em;
+  }
+
+  .pw-wrap{
+    display:flex;
+    align-items:stretch;
+    gap:8px;
+  }
+
+  #pwField{
+    flex:1;
+    min-width:0;
+    padding:12px 14px;
+    border-radius:var(--radius-md);
+    border:1px solid var(--surface-border);
+    background:rgba(6,10,20,0.55);
+    color:var(--text-0);
+    font-family:var(--font-mono);
+    font-size:14px;
+    outline:none;
+    transition:border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  #pwField:focus{
+    border-color:var(--surface-border-strong);
+    box-shadow:0 0 0 3px rgba(59,130,246,0.14);
+  }
+
+  /* Maskierung erfolgt per JS (siehe Skript): das sichtbare Feld enthält
+     ausschließlich das Maskierungszeichen, niemals das echte Passwort.
+     Das ist plattformunabhängig und zeigt auch auf Mobilgeräten (iOS/Android)
+     nie kurz das eingegebene Zeichen an, da -webkit-text-security dort nicht
+     zuverlässig unterstützt wird. */
+
+  .eye-btn{
+    flex:0 0 auto;
+    width:46px;
+    border:1px solid var(--surface-border);
+    border-radius:var(--radius-md);
+    background:rgba(6,10,20,0.55);
+    color:var(--text-1);
+    font-size:16px;
+    cursor:pointer;
+    -webkit-user-select:none;
+    user-select:none;
+    transition:background .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease);
+  }
+  .eye-btn:hover{color:var(--text-0); border-color:var(--surface-border-strong);}
+  .eye-btn.is-revealing{color:var(--accent-2); border-color:var(--surface-border-strong);}
+
+  .mode-switch{
+    position:relative;
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    padding:4px;
+    margin-bottom:18px;
+    border-radius:var(--radius-md);
+    border:1px solid var(--surface-border);
+    background:rgba(6,10,20,0.55);
+  }
+
+  .mode-switch__thumb{
+    position:absolute;
+    top:4px;
+    left:4px;
+    width:calc(50% - 4px);
+    height:calc(100% - 8px);
+    border-radius:calc(var(--radius-md) - 5px);
+    background:var(--accent-gradient);
+    box-shadow:0 10px 24px -10px rgba(59,130,246,0.6);
+    transition:transform .25s var(--ease);
+    will-change:transform;
+  }
+
+  .mode-switch.is-decrypt .mode-switch__thumb{
+    transform:translateX(100%);
+  }
+
+  .mode-switch__option{
+    position:relative;
+    z-index:1;
+    border:none;
+    background:transparent;
+    padding:11px 12px;
+    font-family:var(--font-ui);
+    font-size:13.5px;
+    font-weight:700;
+    letter-spacing:0.01em;
+    color:var(--text-1);
+    cursor:pointer;
+    border-radius:calc(var(--radius-md) - 5px);
+    transition:color .2s var(--ease);
+  }
+
+  .mode-switch__option.is-active{color:#04101f;}
+  .mode-switch__option:disabled{cursor:progress;}
+
+  .toggle-btn{
+    width:100%;
+    margin-top:4px;
+    padding:15px 20px;
+    border:none;
+    border-radius:var(--radius-md);
+    background:var(--accent-gradient);
+    color:#04101f;
+    font-family:var(--font-ui);
+    font-size:15px;
+    font-weight:700;
+    letter-spacing:0.01em;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:10px;
+    box-shadow:0 12px 30px -10px rgba(59,130,246,0.55);
+    transition:transform .15s var(--ease), box-shadow .15s var(--ease), filter .15s var(--ease);
+  }
+  .toggle-btn:hover{transform:translateY(-1px); box-shadow:0 16px 36px -10px rgba(59,130,246,0.7);}
+  .toggle-btn:active{transform:translateY(0px) scale(0.99);}
+  .toggle-btn:disabled{opacity:0.6; cursor:progress; filter:saturate(0.7);}
+
+  .status-msg{
+    min-height:18px;
+    margin:14px 0 0;
+    font-size:12.5px;
+    text-align:center;
+    color:var(--text-1);
+    opacity:0;
+    transform:translateY(-2px);
+    transition:opacity .2s var(--ease), transform .2s var(--ease);
+  }
+  .status-msg.is-visible{opacity:1; transform:translateY(0);}
+  .status-msg--error{color:var(--danger);}
+  .status-msg--success{color:var(--success);}
+  .status-msg--info{color:var(--info);}
+
+  @media (max-width:480px){
+    .card{padding:20px;}
+    .main-field{min-height:150px;}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important; animation:none !important;}
+  }
+
+  /* Image mode */
+  [hidden]{display:none !important;}
+  .preview{display:flex; align-items:center; justify-content:center; min-height:180px; padding:16px 44px;
+    transition:filter .28s var(--ease), opacity .28s var(--ease), transform .28s var(--ease);}
+  .preview img, .preview video{max-width:100%; max-height:300px; border-radius:var(--radius-sm);}
+  .preview audio{width:100%; color-scheme:dark;}
+  .preview.is-blind::after{content:'No preview in this browser'; color:var(--text-2); font-size:14px;}
+  .preview.is-transitioning{filter:blur(7px); opacity:0; transform:scale(.985);}
+  .textarea-wrap.is-over{border-color:var(--surface-border-strong); box-shadow:0 0 0 3px rgba(59,130,246,0.14);}
+  .clear-btn.is-add:hover{background:rgba(59,130,246,0.18); color:var(--accent-2);}
+  .save-btn{display:block; margin-top:10px; padding:14px 20px; border:1px solid var(--surface-border-strong);
+    border-radius:var(--radius-md); color:var(--accent-2); font-size:15px; font-weight:700; text-align:center; text-decoration:none;}
+  @media (max-width:480px){.preview{min-height:150px;}}
+</style>
+</head>
+<body>
+
+  <div class="app">
+    <header class="app__header">
+      <h1>Cipher</h1>
+    </header>
+
+    <main class="card">
+
+      <div id="modeSwitch" class="mode-switch" role="group" aria-label="Mode">
+        <span class="mode-switch__thumb" aria-hidden="true"></span>
+        <button type="button" class="mode-switch__option is-active" data-mode="plaintext" aria-pressed="true">Encrypt</button>
+        <button type="button" class="mode-switch__option" data-mode="encrypted" aria-pressed="false">Decrypt</button>
+      </div>
+
+      <div class="field-group">
+        <div class="textarea-wrap">
+          <textarea
+            id="mainField"
+            class="main-field"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="sentences"
+            placeholder="Enter text …"
+          ></textarea>
+          <div id="preview" class="preview" hidden><img alt="Image preview"><video aria-label="Video preview" controls autoplay loop muted playsinline hidden></video><audio aria-label="Audio preview" controls hidden></audio></div>
+          <input type="file" id="fileInput" hidden>
+          <button id="clearBtn" class="clear-btn" type="button">✕</button>
+        </div>
+        <div class="field-meta">
+          <span id="charCounter">0 characters</span>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label class="pw-label" for="pwField">Password</label>
+        <div class="pw-wrap">
+          <input
+            id="pwField"
+            type="password"
+            autocomplete="new-password"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-bwignore="true"
+            readonly
+          >
+          <button id="eyeBtn" class="eye-btn" type="button">👁</button>
+        </div>
+      </div>
+
+      <button id="toggleBtn" class="toggle-btn" type="button">
+        <span class="toggle-btn__label">Encrypt</span>
+      </button>
+
+      <a id="saveLink" class="save-btn" download="image.png" hidden>Save PNG</a>
+
+      <p id="statusMsg" class="status-msg" role="status" aria-live="polite"></p>
+    </main>
+  </div>
+
+<script>
+(function(){
+'use strict';
+
+// --- Crypto configuration (PBKDF2-HMAC-SHA256, AES-256-GCM) ---
+  const CONFIG = Object.freeze({
+    PBKDF2_ITERATIONS: 1000000,
+    SALT_BYTES: 16,
+    AES_KEY_BITS: 256,
+    GCM_TAG_BITS: 128
+  });
+
+// --- Live input filtering ---
+  function filterPlaintext(str){
+    return str.replace(/\r\n?/g, '\n');
+  }
+
+  function filterDigits(str){
+    return str.replace(/[^0-9A-Za-z]/g, '');
+  }
+
+// --- Bytes <-> single Base62 string (marker-byte-prefixed big integer) ---
+  const BASE62_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  const BASE62_CODE = new Map();
+  BASE62_ALPHABET.split('').forEach((ch, idx) => BASE62_CODE.set(ch, idx));
+
+  // List of digits <-> number, in any base. Works in halves instead of digit by digit: same result, but
+  // long texts no longer take seconds
+  const POWERS = new Map(); // base to the power of 1, 2, 4, 8 …
+  function power(base, k){
+    if (!POWERS.has(base)) POWERS.set(base, [BigInt(base)]);
+    const known = POWERS.get(base);
+    while (known.length <= k) known.push(known[known.length - 1] ** 2n);
+    return known[k];
+  }
+  const blockSize = base => { let k = 0; while (base ** (2 ** (k + 1)) <= 2 ** 53) k++; return k; }; // 2^k digits fit into a normal number
+
+  function toDigits(big, base){
+    const small = blockSize(base), out = [];
+    const write = (x, k) => { // 2^k digits
+      if (k > small){ write(x / power(base, k - 1), k - 1); write(x % power(base, k - 1), k - 1); return; }
+      const at = out.length;
+      for (let i = 2 ** k - 1, n = Number(x); i >= 0; i--, n = Math.floor(n / base)) out[at + i] = n % base;
+    };
+    let k = small;
+    while (power(base, k) <= big) k++;
+    write(big, k);
+    const first = out.findIndex(d => d > 0);
+    return first < 0 ? [0] : out.slice(first);
+  }
+
+  function toNumber(digits, base){
+    const small = blockSize(base), size = 2 ** small;
+    let parts = []; // `size` digits each, from the end
+    for (let end = digits.length; end > 0; end -= size){
+      let n = 0;
+      for (let i = Math.max(0, end - size); i < end; i++) n = n * base + digits[i];
+      parts.push(BigInt(n));
+    }
+    for (let k = small; parts.length > 1; k++){
+      const pairs = [];
+      for (let i = 0; i < parts.length; i += 2) pairs.push(i + 1 < parts.length ? parts[i] + parts[i + 1] * power(base, k) : parts[i]);
+      parts = pairs;
+    }
+    return parts.length ? parts[0] : 0n;
+  }
+
+  const bigToBase62 = big => toDigits(big, 62).map(d => BASE62_ALPHABET[d]).join('');
+  const base62ToBig = str => toNumber(Array.from(str, ch => {
+    const val = BASE62_CODE.get(ch);
+    if (val === undefined) throw new Error('Incorrect password.');
+    return val;
+  }), 62);
+
+  function bytesToDecimalString(bytes){
+    // Marker-Byte 0x01 vor die eigentlichen Bytes setzen: da es als
+    // führendes Byte garantiert ungleich 0x00 ist, bleibt es (bzw. sein
+    // einziges signifikantes Hex-Nibble '1') beim Umwandeln in einen BigInt
+    // immer erhalten – dadurch gehen keine führenden 0x00-Bytes der
+    // eigentlichen Nutzdaten mehr verloren, ganz ohne separaten Längenpräfix.
+    let hex = '01';
+    for (let i = 0; i < bytes.length; i++){
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    const big = BigInt('0x' + hex);
+    return bigToBase62(big);
+  }
+
+  function decimalStringToBytes(decimalStr){
+    const big = base62ToBig(decimalStr);
+    const hex = big.toString(16);
+    // Gültige Werte haben stets eine ungerade Hex-Länge und beginnen mit
+    // '1': das ist das Marker-Byte 0x01, dessen führende Null-Nibble beim
+    // Umwandeln in den BigInt mit-verschwunden ist. Fehlt dieses Muster,
+    // war das Passwort falsch oder die Daten sind beschädigt.
+    if (hex.length % 2 === 0 || hex.charAt(0) !== '1'){
+      throw new Error('Incorrect password.');
+    }
+    const bytesHex = hex.slice(1);
+    const bytes = new Uint8Array(bytesHex.length / 2);
+    for (let i = 0; i < bytes.length; i++){
+      bytes[i] = parseInt(bytesHex.substr(i * 2, 2), 16);
+    }
+    return bytes;
+  }
+
+// --- Shared core: key derivation (PBKDF2) & AES-256-GCM ---
+  let keyTime = 0; // how long this device needs for a key (ms)
+  async function deriveKey(password, salt, rounds = CONFIG.PBKDF2_ITERATIONS){
+    const baseKey = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const began = performance.now();
+    const raw = new Uint8Array(await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256' },
+      baseKey, CONFIG.AES_KEY_BITS));
+    keyTime = (performance.now() - began) * CONFIG.PBKDF2_ITERATIONS / rounds;
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    return { key, raw };
+  }
+
+  // Key in advance: it is computed as soon as the password is there, not only after the click. Just as many
+  // rounds as ever. A key for encrypting (`isNew`) gets a random salt of its own and is handed out only once;
+  // one computed for decrypting is never used to encrypt. All of it stays in memory, like the password itself
+  let ahead = null; // { password, salt, isNew, source, key, began, isDone }
+  function takeKey(password, salt){ // salt: from the encrypted text or file. Without: a new key to encrypt with
+    const found = ahead && ahead.password === password && ahead.isNew === !salt
+      && (!salt || (salt.length === ahead.salt.length && salt.every((x, i) => x === ahead.salt[i]))) ? ahead : null;
+    ahead = null;
+    if (found) return found;
+    if (!salt) salt = crypto.getRandomValues(new Uint8Array(CONFIG.SALT_BYTES));
+    return { salt, key: deriveKey(password, salt) };
+  }
+  // How long the key will still take after the click (ms)
+  const keyTimeLeft = password => !ahead || ahead.password !== password ? keyTime
+    : ahead.isDone ? 0 : Math.max(0, keyTime - (performance.now() - ahead.began));
+
+  // Output layout: salt | iv | ciphertext + tag
+  // Text: salt, encrypted text, tag. The random salt gives every text a key of its own that is used only
+  // once. AES-GCM needs a new IV only when a key is used again, so it can always be the same here. It is
+  // the number of the text format: texts of another version are rejected instead of shown as nonsense
+  const TEXT_VERSION = 2;
+  const TEXT_AES = { name: 'AES-GCM', iv: new Uint8Array(12).fill(TEXT_VERSION), tagLength: CONFIG.GCM_TAG_BITS };
+  async function seal(password, plain){
+    const { salt, key: pending } = takeKey(password), { key } = await pending;
+    return join([salt, new Uint8Array(await crypto.subtle.encrypt(TEXT_AES, key, await plain))]);
+  }
+  async function unseal(sealed, password){
+    if (sealed.length < CONFIG.SALT_BYTES + CONFIG.GCM_TAG_BITS / 8) throw new Error('Incorrect password.');
+    const { key } = await takeKey(password, sealed.slice(0, CONFIG.SALT_BYTES)).key;
+    return new Uint8Array(await crypto.subtle.decrypt(TEXT_AES, key, sealed.subarray(CONFIG.SALT_BYTES)));
+  }
+
+// --- Text: made as short as possible before it is encrypted ---
+  // Every character becomes one byte (keyboard, umlauts, frequent symbols) or two (accents, Greek,
+  // Cyrillic, symbols …), three (emojis, Chinese …) or four: all of Unicode. 0 marks the end
+  const FREQUENT = 'ÄÖÜäöüß€\t\n–—…«»„“”‘’×÷±°§éèêàçñ';
+  function textToBytes(text){
+    const out = [];
+    for (const char of text){
+      const c = char.codePointAt(0), k = FREQUENT.indexOf(char), low = n => 128 | c >> n & 127;
+      if (k >= 0) out.push(k + 1); else if (c > 31 && c < 127) out.push(c); else if (c < 0x3000) out.push(128 | c >> 7, low(0));
+      else if (c < 0x40000) out.push(224 | c >> 14, low(7), low(0)); else out.push(240, low(14), low(7), low(0));
+    }
+    return out;
+  }
+  function bytesToText(bytes){
+    const out = [];
+    for (let i = 0; i < bytes.length; i++){
+      const b = bytes[i], low = () => bytes[++i] & 127;
+      out.push(b < 32 ? FREQUENT[b - 1] : b < 128 ? String.fromCharCode(b) : b < 224 ? String.fromCharCode((b & 127) << 7 | low())
+        : String.fromCodePoint(b < 240 ? (b & 15) << 14 | low() << 7 | low() : low() << 14 | low() << 7 | low()));
+    }
+    return out.join('');
+  }
+
+  // Arithmetic coding: a likely bit takes up less than one bit, an unlikely one more.
+  // `p`: probability of a 1, in 1/65536
+  class BitCoder {
+    constructor(bytes){ // with bytes: reads
+      this.low = 0; this.high = 0xFFFFFFFF; this.out = []; this.bytes = bytes; this.at = 0; this.value = 0;
+      if (bytes) for (let i = 0; i < 4; i++) this.next();
+    }
+    next(){
+      if (this.at > this.bytes.length + 8) throw new Error('Incorrect password.');
+      this.value = (this.value << 8 | (this.bytes[this.at++] || 0)) >>> 0;
+    }
+    code(p, bit){ // writes the bit, or reads and returns it
+      const middle = this.low + Math.floor((this.high - this.low) * p / 65536);
+      if (this.bytes) bit = this.value <= middle ? 1 : 0;
+      if (bit) this.high = middle; else this.low = middle + 1;
+      while (!((this.low ^ this.high) >>> 24)){
+        if (this.bytes) this.next(); else this.out.push(this.high >>> 24);
+        this.low = this.low << 8 >>> 0; this.high = (this.high << 8 | 255) >>> 0;
+      }
+      return bit;
+    }
+    finish(){
+      for (let n = 0; ; n++){ // as few bytes as possible
+        const unit = 2 ** (32 - 8 * n), v = Math.ceil(this.low / unit) * unit;
+        if (v <= this.high){ for (let i = 0; i < n; i++) this.out.push(Math.floor(v / 2 ** (24 - 8 * i)) & 255); return this.out; }
+      }
+    }
+  }
+
+  // Way 1: a model that guesses the next character from the 1 to 5 characters and the words before it
+  // and learns from every character. It has read KNOWLEDGE before, so it already knows common words.
+  // Only + - * / are used: every browser gets exactly the same numbers
+  const CURVE = Float64Array.from({ length: 4097 }, (_, i) => { // x -> 1 / (1 + e^-x)
+    const x = (i - 2048) / 170;
+    let sum = 1, part = 1;
+    for (let k = 1; k < 60; k++){ part *= x / k; sum += part; }
+    return sum / (1 + sum);
+  });
+  const REVERSE_CURVE = new Float64Array(4096);
+  for (let i = 0, j = 0; i < 4096; i++){
+    const p = (i + .5) / 4096;
+    while (CURVE[j+1] < p) j++;
+    REVERSE_CURVE[i] = (j + (p - CURVE[j]) / (CURVE[j+1] - CURVE[j]) - 2048) / 170;
+  }
+  const TRUST = [0, .65, .76, .8, .8, .85, 1]; // by how often something was seen
+  class TextModel {
+    constructor(){
+      const list = Type => Array.from({ length: 8 }, () => new Type(262144));
+      this.chance = list(Float32Array); this.seen = list(Uint8Array); // for each of the 8 contexts
+      this.chance.forEach(x => x.fill(.5));
+      this.weights = new Float64Array(56).fill(.12); this.hints = new Float64Array(8);
+      this.places = new Int32Array(8); this.keys = new Int32Array(8);
+      this.last = [0, 0, 0, 0, 0]; this.word = this.lastWord = 0;
+      this.speed = .0003; this.bits = 1; this.newByte();
+    }
+    newByte(){
+      let h = 0;
+      for (let n = 1; n < 6; n++){
+        h = Math.imul(h ^ this.last[n-1] + 1, 0x2F0B4C47) + 0x1234567 | 0;
+        this.keys[n] = Math.imul(h, 0x9E3779B1) + n | 0;
+      }
+      this.keys[6] = Math.imul(this.word, 0x9E3779B1) + 99 | 0;
+      this.keys[7] = Math.imul(this.word * 31 + this.lastWord | 0, 0x85EBCA6B) + 199 | 0;
+    }
+    guess(){ // probability that the next bit is 1
+      let longest = 0, sum = 0;
+      for (let k = 0; k < 8; k++){
+        const h = Math.imul(this.keys[k] + Math.imul(this.bits, 0x3D4D51CB), 0x2545F491), at = this.places[k] = (h ^ h >>> 15) & 262143;
+        const n = this.seen[k][at];
+        if (n && k < 6) longest = k + 1;
+        this.hints[k] = n ? REVERSE_CURVE[Math.min(4095, this.chance[k][at] * 4096 | 0)] * TRUST[Math.min(n, 6)] : 0;
+      }
+      this.set = longest * 8;
+      for (let k = 0; k < 8; k++) sum += this.weights[this.set + k] * this.hints[k];
+      const x = Math.max(-12, Math.min(12, sum)) * 170 + 2048, i = Math.floor(x);
+      this.result = CURVE[i] + (CURVE[Math.min(4096, i + 1)] - CURVE[i]) * (x - i);
+      return Math.max(1, Math.min(65535, Math.round(this.result * 65536)));
+    }
+    learn(bit){
+      const step = (bit - this.result) * this.speed;
+      for (let k = 0; k < 8; k++){
+        this.weights[this.set + k] += step * this.hints[k];
+        const at = this.places[k], n = this.seen[k][at];
+        this.chance[k][at] += (bit - this.chance[k][at]) / (n + 1.025);
+        if (n < 255) this.seen[k][at] = n + 1;
+      }
+      this.bits = this.bits * 2 + bit;
+      if (this.bits < 256) return;
+      const b = this.bits & 255, small = b | 32;
+      this.last = [b, ...this.last.slice(0, 4)];
+      if ((small > 96 && small < 123) || b < 8 || b > 127) this.word = Math.imul(this.word + (b > 64 && b < 91 ? small : b), 0x2F0B4C47) | 0;
+      else if (this.word){ this.lastWord = this.word; this.word = 0; }
+      this.bits = 1; this.newByte();
+    }
+    static ready(){ // the one learned in advance, if there is one
+      const model = TextModel.spare || TextModel.learned();
+      TextModel.spare = null;
+      return model;
+    }
+    static prepare(){ setTimeout(() => { TextModel.spare = TextModel.spare || TextModel.learned(); }, 300); }
+    static learned(){
+      const model = new TextModel();
+      for (const part of KNOWLEDGE.split('|')) for (const b of [...textToBytes(part.replace(/^\n/, '')), 0]){
+        for (let i = 7; i >= 0; i--){ model.guess(); model.learn(b >> i & 1); }
+      }
+      model.speed = .004;
+      return model;
+    }
+  }
+
+  // Way 2: lists of characters, for everything that is not made of common words: codes, keys, passwords,
+  // other scripts … The shorter the list, the fewer bits each character needs: 3.3 with 10 digits, 6 with
+  // 64 letters, 6.6 with the whole keyboard. The shortest list that has all characters of the text is used.
+  // "0-9" means 0 to 9, a "-" at the end is the character itself. The number says how common a list is:
+  // common ones are announced with fewer bits. Never change the lists: they are part of the text format
+  const SIGNS = ' 0-9.,:;!?\'"()\n/%…–-';
+  const LISTS = [
+    // Numbers
+    [30, '0-9'],                              // PIN, phone, customer number
+    [7, '0-9 .,:/+()€\n-'],                   // date, time, amount, +49 …, IP address
+    [1, '01'],
+    // Codes and keys
+    [3, '0-9a-f'], [2, '0-9A-F'],             // hex key (the second one also: German IBAN)
+    [2, '0-9a-f:-'], [2, '0-9A-F: -'],        // UUID, MAC address, IBAN with spaces
+    [3, 'A-Z0-9'], [3, 'A-Z0-9 \n-'],         // voucher, licence key, number plate
+    [1, 'A-Z2-7'],                            // Base32: keys for two-factor apps
+    [1, '1-9A-HJ-NP-Za-km-z'],                // Base58: Bitcoin
+    [1, 'A-Za-z0-9+/='], [2, 'A-Za-z0-9_-'],  // Base64
+    // Passwords and addresses
+    [2, 'a-z'], [2, 'a-z0-9'], [2, 'A-Z'], [1, 'A-Za-z'], [6, 'A-Za-z0-9'],
+    [2, 'A-Za-z0-9!?#$%&*+_.@-'],             // with the usual special characters
+    [3, '!-~'],                               // whole keyboard
+    [2, 'a-z0-9@._-'],                        // e-mail
+    [1, 'A-Za-z0-9:/?&=#%._~+@-'],            // link
+    // German: names, rare words, capitals
+    [2, 'A-Za-zÄÖÜäöüß .,!?'],                // exactly 64: 6 bits
+    [1, 'a-zäöüß .,!?\n-'], [1, 'A-ZÄÖÜ .,!?\n-'],
+    [1, 'A-Za-zÄÖÜäöüß€' + SIGNS],
+    [1, ' -~\nÄÖÜäöüß€'],
+    // Other languages
+    [1, 'A-Za-z\u00C0-\u017F' + SIGNS],                                        // accents: French, Polish, Turkish …
+    [1, '\u0410-\u044F\u0401\u0451\u0404\u0454\u0406\u0456\u0407\u0457\u0490\u0491' + SIGNS], // Cyrillic
+    [1, '\u0391-\u03A1\u03A3-\u03A9\u03B1-\u03C9\u03AC-\u03AF\u03CA-\u03CE\u0386\u0388-\u038A\u038C\u038E-\u0390\u03B0' + SIGNS], // Greek
+    [1, '\u0621-\u063A\u0641-\u0652\u067E\u0686\u0698\u06A9\u06AF\u06CC\u0660-\u0669\u060C\u061F\u061B' + SIGNS], // Arabic, Persian
+    [1, '\u05D0-\u05EA' + SIGNS],                                              // Hebrew
+    [1, '\u0900-\u097F' + SIGNS],                                              // Hindi
+    [1, '\u0E01-\u0E5B' + SIGNS],                                              // Thai
+    [1, '\u3041-\u30FF、。！？「」' + SIGNS],                                    // Japanese without Chinese characters
+    [1, '\u4E00-\u9FFF\u3041-\u30FF、。，！？：「」（）《》“”' + SIGNS],           // Chinese, Japanese
+    [1, '\uAC00-\uD7A3' + SIGNS],                                              // Korean
+    [1, '\u2600-\u27BF\u{1F300}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u200D\uFE0F\u20E3\u2B50 0-9!'], // emojis
+    [1, '\0-\u{10FFFF}']                                                       // everything else
+  ];
+  let SHARES = 0;
+  LISTS.forEach(([share, characters], i) => {
+    const list = LISTS[i] = { share, at: SHARES, size: 0, ranges: [] };
+    for (const [one, from = one, to = one] of characters.matchAll(/(.)-(.)|./gsu)){
+      const first = from.codePointAt(0), last = to.codePointAt(0);
+      list.ranges.push({ first, last, at: list.size }); list.size += last - first + 1;
+    }
+    SHARES += share;
+  });
+  const placeIn = (list, c) => { const r = list.ranges.find(x => c >= x.first && c <= x.last); return r ? r.at + c - r.first : -1; };
+  const charAt = (list, i) => { const r = list.ranges.find(x => i <= x.at + x.last - x.first); return String.fromCodePoint(r.first + i - r.at); };
+
+  function cheapestList(text){
+    const codes = Array.from(text, ch => ch.codePointAt(0)), used = [...new Set(codes)];
+    let best = null;
+    for (const list of LISTS) if (used.every(c => placeIn(list, c) >= 0)){
+      const bits = 2 + Math.log2(SHARES / list.share) + codes.length * Math.log2(list.size);
+      if (!best || bits < best.bits) best = { list, bits, codes };
+    }
+    return best;
+  }
+  // All texts of a list are numbered: first the empty one, then all with 1 character, all with 2 …
+  // The number is all that is saved, so not even the length takes up space. Bytes are numbered in the
+  // same way. The first one is at least 192, which tells it from way 1
+  const shorter = (size, n) => (BigInt(size) ** BigInt(n) - 1n) / BigInt(size - 1); // how many are shorter than n
+  function writeList({ list, codes }){
+    const share = BigInt(list.share);
+    let x = toNumber(codes.map(c => placeIn(list, c)), list.size) + shorter(list.size, codes.length);
+    x = x / share * BigInt(SHARES) + BigInt(list.at) + x % share;
+    const n = Math.ceil(((255n * x + 64n) / 64n).toString(16).length / 2);
+    return toDigits(x - 64n * shorter(256, n - 1) + 192n * 256n ** BigInt(n - 1), 256);
+  }
+  function readList(bytes){
+    const n = bytes.length, all = BigInt(SHARES);
+    let x = toNumber(bytes, 256) - 192n * 256n ** BigInt(n - 1) + 64n * shorter(256, n - 1);
+    const part = Number(x % all), list = LISTS.find(y => part < y.at + y.share);
+    x = x / all * BigInt(list.share) + BigInt(part - list.at);
+    const length = toDigits(x * BigInt(list.size - 1) + 1n, list.size).length - 1;
+    const digits = toDigits(x - shorter(list.size, length), list.size);
+    return charAt(list, 0).repeat(Math.max(0, length - digits.length)) + (length ? digits.map(d => charAt(list, d)).join('') : '');
+  }
+
+  const pauseAfter = ms => { let since = performance.now(); return async () => { if (performance.now() - since > ms){ await wait(0); since = performance.now(); } }; };
+  const WAY_1 = 49152; // 3 of 4 texts: its first byte is below 192
+  async function packText(text, progress){
+    await wait(5); // lets the browser start with the key, which it computes at the same time
+    const bytes = textToBytes(text), isLong = bytes.length > 20000;
+    const model = TextModel.ready(), coder = new BitCoder(), pause = pauseAfter(100);
+    coder.code(WAY_1, 1);
+    for (let n = 0; n <= bytes.length; n++){
+      const b = n < bytes.length ? bytes[n] : 0;
+      for (let i = 7; i >= 0; i--){ const bit = b >> i & 1; coder.code(model.guess(), bit); model.learn(bit); }
+      if (isLong && !(n & 1023)){ progress(n / bytes.length); await pause(); }
+    }
+    const byModel = coder.finish(), choice = cheapestList(text);
+    const byList = choice.bits < 8 * byModel.length ? writeList(choice) : byModel;
+    return Uint8Array.from(byList.length < byModel.length ? byList : byModel);
+  }
+  async function unpackText(packed, model, progress){
+    if (packed[0] > 191) return readList(packed);
+    const coder = new BitCoder(packed);
+    coder.code(WAY_1);
+    const bytes = [], pause = pauseAfter(100);
+    for (;;){
+      let b = 0;
+      for (let i = 0; i < 8; i++){ const bit = coder.code(model.guess()); model.learn(bit); b = b * 2 + bit; }
+      if (!b) return bytesToText(bytes);
+      bytes.push(b);
+      if (packed.length > 5000 && !(bytes.length & 1023)){ progress(coder.at / packed.length); await pause(); }
+    }
+  }
+
+  async function encryptMessage(plaintext, password, progress = () => {}){
+    const packed = packText(plaintext, progress);
+    packed.catch(() => {});
+    return bytesToDecimalString(await seal(password, packed));
+  }
+  async function decryptMessage(decimalString, password, progress = () => {}){
+    const opened = unseal(decimalStringToBytes(decimalString), password);
+    opened.catch(() => {});
+    await wait(5);
+    const model = TextModel.ready(); // while the key is computed
+    return unpackText(await opened, model, progress);
+  }
+
+  // What the text model has read before. Never change a single character of it: texts encrypted
+  // with another version of it could no longer be read
+  const KNOWLEDGE = `Hallo, wie geht es dir? Mir geht es gut, danke. Und dir?|Ich bin gleich da.|Ich komme etwas später, sorry.|Bis gleich!|Bis morgen um 8 Uhr.|Ja, gerne!|Nein, leider nicht.|Okay, danke dir!|Alles klar, dann machen wir das so.|Kannst du mich bitte zurückrufen?|Ruf mich an, wenn du Zeit hast.|Wann hast du heute Zeit?|Wo treffen wir uns?|Wir sehen uns am Freitag um 15:30 Uhr bei mir.|Das Passwort ist |Mein neues Passwort lautet: |Benutzername: |Login: |Zugangsdaten: |PIN: 1234|Code: 0000|Schick mir bitte die Adresse.|Ich habe dir eine E-Mail geschickt.|Hast du meine Nachricht bekommen?|Ich habe es noch nicht geschafft, aber ich mache es morgen.|Das weiß ich leider nicht.|Kein Problem, das ist nicht schlimm.|Gute Nacht, schlaf gut!|Guten Morgen!|Ich liebe dich.|Ich vermisse dich so sehr.|Es tut mir leid, dass ich mich nicht gemeldet habe.|Herzlichen Glückwunsch zum Geburtstag!|Viel Glück und viel Erfolg!|
+Sehr geehrte Damen und Herren,
+
+hiermit möchte ich Ihnen mitteilen, dass ich den Vertrag zum 31. Dezember 2025 kündige. Bitte bestätigen Sie mir den Eingang dieses Schreibens und das Datum der Beendigung schriftlich.
+
+Mit freundlichen Grüßen
+|Hallo zusammen,
+
+vielen Dank für eure schnelle Antwort. Ich habe mir das noch einmal angeschaut und würde vorschlagen, dass wir uns nächste Woche am Montag, Dienstag, Mittwoch oder Donnerstag treffen, um die wichtigsten Fragen zu besprechen. Falls das nicht passt, können wir auch telefonieren. Ich freue mich auf eure Rückmeldung.
+
+Liebe Grüße
+|Lieber Herr Müller, liebe Frau Schmidt,
+
+wie besprochen sende ich Ihnen im Anhang die Unterlagen. Sollten Sie noch Fragen haben, können Sie sich jederzeit bei mir melden.
+
+Viele Grüße
+|Er hat gesagt, dass sie nicht kommen kann, weil sie noch arbeiten muss. Wir haben uns schon lange nicht mehr gesehen, aber ich glaube, dass es ihr wieder besser geht. Eigentlich wollte ich nur wissen, ob du das auch so siehst oder ob ich mich täusche. Vielleicht sollten wir einfach noch ein bisschen warten und dann eine Entscheidung treffen. Es gibt zwei Möglichkeiten: Entweder wir bleiben hier, oder wir fahren mit dem Auto zu meinen Eltern. Meine Mutter und mein Vater sind zu Hause, meine Schwester und mein Bruder kommen am Wochenende mit den Kindern. Das Geld liegt in der Küche auf dem Tisch, der Schlüssel ist im Schrank neben der Haustür. Du musst nur die Rechnung bezahlen und das Paket bei der Post abholen. Ich war gestern beim Arzt, er meinte, es ist alles in Ordnung, ich soll aber viel trinken und mich ausruhen. Heute Abend gehen wir zusammen essen, danach vielleicht noch ins Kino. Was meinst du dazu? Sag mir einfach kurz Bescheid. Niemand darf davon etwas wissen, das bleibt bitte unter uns. Bitte lösche diese Nachricht, nachdem du sie gelesen hast.|Man kann nicht immer alles haben, was man will. Wenn du willst, kannst du auch jemanden mitbringen. Sie wird sich sicher freuen. Wir müssen noch einkaufen: Brot, Butter, Käse, Milch, Eier, Wasser, Obst, Gemüse, Kartoffeln, Nudeln, Reis, Fleisch, Zucker, Salz und Kaffee. Um wie viel Uhr fängt das an? Zwischen neun und zehn. Ich hätte gerne einen Termin in dieser oder der nächsten Woche. Die Arbeit ist im Moment sehr anstrengend, weil zwei Kollegen krank sind. Ich habe keine Ahnung, wieso das nicht funktioniert hat, ich versuche es später nochmal. Natürlich helfe ich dir gern, das ist doch selbstverständlich. Leider konnte ich dich nicht erreichen. Er war schon immer so, damit muss man leben. Seit letztem Jahr wohnen sie in einer kleinen Wohnung in der Nähe von Berlin, Hamburg, München, Köln, Frankfurt, Stuttgart, Wien oder Zürich.|Die Regierung und das Unternehmen haben eine neue Lösung entwickelt, die für alle Menschen in Deutschland und Europa eine große Bedeutung hat. Durch diese Entwicklung werden jedoch auch höhere Kosten entstehen, insbesondere während der ersten Jahre. Nach Angaben der Verwaltung wurden bereits mehrere Maßnahmen beschlossen, um die Sicherheit der Daten zu gewährleisten. Darüber hinaus sollte geprüft werden, welche Möglichkeiten zwischen den einzelnen Ländern bestehen. Dabei handelt es sich um eine wichtige Voraussetzung für die weitere Zusammenarbeit. Aus diesem Grund ist es notwendig, dass jeder Bürger seine Rechte kennt und diese auch wahrnehmen kann. Im Rahmen einer Untersuchung zeigte sich außerdem, dass die meisten Ergebnisse von der jeweiligen Situation abhängig sind.|Notizen:
+- Konto: IBAN DE12 5001 0517 0648 4898 90
+- Telefon: +49 170 1234567
+- Adresse: Hauptstraße 12, 10115 Berlin
+- E-Mail: name@gmail.com
+- Betrag: 1.250,00 €
+- Datum: 24.12.2025
+1. Januar, Februar, März, April, Mai, Juni
+2. Juli, August, September, Oktober, November, Dezember
+|https://www.google.de/|https://www.youtube.com/watch?v=|http://localhost:8080/index.html|WLAN-Name: FRITZ!Box 7530, WLAN-Schlüssel: 12345678901234567890|IP-Adresse 192.168.0.1|
+Hi, how are you? I'm fine, thanks.|I will be there in ten minutes.|Can you call me back, please?|See you tomorrow!|Thank you very much for your help.|The password is |Username: |I love you.|Sorry, I can't make it today.|What do you think about this?|Let me know if you have any questions.|Dear Sir or Madam,
+
+I am writing to you because I would like to know whether it is possible to change the date of our meeting. Please find attached the documents that you asked for. I look forward to hearing from you soon.
+
+Best regards
+|He said that they would have to wait until the end of the week, but there is nothing we can do about it right now. She was the only person who really knew what happened to them, and that's why it was so important for all of us to talk with her first. When I got home from work yesterday, my brother and his wife were already there. We should go to the store and get some food before it closes. If you want to come with us, just tell me where and when. This is one of the most important things that people need to understand about the world, because it has been like this for many years. Could you send me the money by Monday, Tuesday, Wednesday, Thursday, Friday, Saturday or Sunday? Don't tell anyone, this is between you and me.|
+<!DOCTYPE html>
+<html>
+<div class="name"></div>
+|function test(x) {
+  const result = [];
+  for (let i = 0; i < x.length; i++) {
+    if (x[i] === 1) result.push(x[i]);
+  }
+  return result;
+}
+console.log("ok");
+|import os
+def main():
+    print("Hello World")
+|SELECT * FROM users WHERE id = 1;|{"name": "test", "value": true}|
+Danke, das ist wirklich lieb von dir!|Wie war dein Tag?|Bist du schon zu Hause?|Ich bin noch unterwegs, melde mich später.|Was machst du gerade?|Hast du Lust, heute Abend etwas zu unternehmen?|Kannst du mir bitte helfen?|Kannst du die Kinder von der Schule abholen?|Ich stehe im Stau und bin in etwa 20 Minuten da.|Der Zug hat 15 min Verspätung.|Mach dir keine Sorgen, es wird alles gut.|Das klingt gut, ich bin dabei.|Keine Ahnung, frag am besten ihn selbst.|Sag niemandem etwas davon!|Treffpunkt ist um 19 Uhr vor dem Eingang.|Frohe Weihnachten und einen guten Rutsch ins neue Jahr!|Gute Besserung!|Schönes Wochenende!|Guten Appetit!|Vergiss bitte nicht, die Tür abzuschließen.|Ich habe gerade mit ihr gesprochen, sie weiß schon Bescheid.|Sehr geehrter Herr Weber,
+
+ich beziehe mich auf unser Telefonat vom 12. März und bedanke mich für das freundliche Gespräch. Anbei erhalten Sie die gewünschten Informationen. Bitte überweisen Sie den offenen Betrag in Höhe von 250 Euro innerhalb von 14 Tagen auf das unten angegebene Konto. Für Rückfragen stehe ich Ihnen selbstverständlich gerne zur Verfügung.
+
+Mit freundlichen Grüßen
+|Liebes Tagebuch, heute war ein schöner Tag. Am Morgen schien die Sonne, und wir sind mit dem Hund durch den Wald spazieren gegangen. Danach haben wir gemeinsam gefrühstückt und über den Urlaub gesprochen. Im Sommer wollen wir ans Meer fahren, wahrscheinlich nach Italien, Spanien, Frankreich, Griechenland oder Österreich. Nachmittags hat es dann angefangen zu regnen, deshalb blieben wir drinnen, haben gelesen, gespielt und Musik gehört. Trotzdem hatte ich ein komisches Gefühl. Ich konnte lange nicht einschlafen und musste ständig daran denken, was sie mir erzählt hatte. Manchmal wünsche ich mir, dass jemand mir zuhört und mich versteht.|Die Frau, der Mann, das Kind, die Leute, die Freunde, der Freund, die Freundin, die Familie, die Stadt, die Straße, das Haus, das Zimmer, die Schule, der Lehrer, die Firma, der Chef, die Mitarbeiter, der Kunde, das Projekt, die Zeit, der Tag, die Stunde, das Leben, der Weg, die Hand, der Kopf, das Auge, die Welt, das Land, die Sache, das Problem, der Grund, die Frage, die Antwort, das Beispiel, der Teil, das Ende, der Anfang, die Seite, das Buch, der Name, die Nummer, das Handy, der Computer, das Internet, die Datei, das Bild, das Foto, das Video, der Film, die Musik, das Spiel, die Karte, die Reise, das Hotel, der Flug, das Flugzeug, der Koffer, das Ticket, der Preis.|Ich habe, du hast, er hat, wir haben, ihr habt, sie hatten; ich bin, du bist, sie ist, wir sind, ihr seid, es war, wir waren; ich werde, du wirst, er wird, sie würden; ich kann, konnte, könnte, muss, müsste, soll, sollte, will, wollte, darf, dürfte, mag, möchte, weiß, wusste, gehe, ging, gegangen, komme, kam, gekommen, sehe, sah, gesehen, gebe, gab, gegeben, nehme, nahm, genommen, finde, fand, gefunden, stehe, stand, gestanden, lasse, ließ, gelassen, bleibe, blieb, geblieben, denke, dachte, gedacht, bringe, brachte, gebracht, heiße, hieß, spreche, sprach, schreibe, schrieb, geschrieben, lese, laufe, fahre, fuhr, trage, halte, hielt, beginne, gehöre, brauche, zeige, spiele, kaufe, verkaufe, verstehe, verstanden, erkläre, bekomme, vergesse, verliere, verloren, erinnere, hoffe.|Außerdem ist es ziemlich teuer. Allerdings gibt es dafür einen guten Grund. Obwohl er müde war, hat er trotzdem weitergemacht. Sobald ich mehr weiß, sage ich dir Bescheid. Während sie geschlafen hat, habe ich aufgeräumt. Bevor wir losfahren, müssen wir unbedingt tanken. Damit das nicht wieder passiert, sollten wir vorsichtiger sein. Je früher du kommst, desto besser. Weder er noch sie hatte recht. Statt zu warten, hätten wir direkt fragen sollen. Anscheinend war niemand zu Hause. Hoffentlich klappt es diesmal. Übrigens, ich habe deinen Pullover gefunden. Irgendwie glaube ich ihm nicht mehr. Wahrscheinlich hast du recht. Plötzlich ging das Licht aus. Endlich ist es so weit! Ungefähr dreihundert Euro, höchstens vierhundert. Zumindest haben wir es versucht. Wenigstens hat er sich entschuldigt. Seitdem haben wir keinen Kontakt mehr. Überall lagen Sachen herum. Nichts davon ist wahr. Jedes Mal das Gleiche. Etwas Ähnliches ist mir auch schon passiert. Dieser Brief enthält vertrauliche Informationen. Achtung: Nicht weitergeben! Wichtig: Vor dem Öffnen lesen.|eins, zwei, drei, vier, fünf, sechs, sieben, acht, neun, zehn, elf, zwölf, zwanzig, dreißig, hundert, tausend, Million, erste, zweite, dritte, letzte, halb, ganz, viel, mehr, weniger, groß, größer, klein, neu, alt, jung, gut, besser, schlecht, schnell, langsam, früh, spät, heute, gestern, morgen, übermorgen, jetzt, sofort, nachher, immer, oft, selten, nie, links, rechts, oben, unten, vorne, hinten, draußen, rot, blau, grün, gelb, schwarz, weiß|Rechnungsnummer: 2025-0815, Kundennummer: 123456, Bestellung vom 03.11.2025, Lieferung bis 15.11., Summe: 89,99 € inkl. 19 % MwSt.|😀|😂|😊|❤️|👍|🙏|😘|🎉|😅|🥰|😢|🤔|👋|✅|❌|Danke! 😊|Ich dich auch ❤️|Super 👍|Geburtsdatum: 01.01.1990, Personalausweis, Reisepass, Führerschein, Krankenversicherung, Steuernummer|Öffnungszeiten: Mo–Fr 9:00–18:00 Uhr, Sa 10:00–14:00 Uhr|
+Good morning! Did you sleep well?|Where are you?|I'm on my way.|Happy birthday!|No problem, take your time.|I don't know yet, I'll tell you later.|Are you free this weekend?|Please don't share this with anyone else.|Hey, I just wanted to say that I had a really great time last night. We should do that again soon. How about next Saturday? I could pick you up around seven. I've been thinking about what you said, and you were right. It doesn't matter how long it takes, as long as we try. I would rather stay at home and watch something. They didn't have enough money, so they had to sell their house. She's been working there since last year, but she isn't happy with it anymore. Maybe you can ask someone else who has more experience. These things happen, don't worry too much. The new account number, address, phone number and email are below. Everything else should be the same as before. Thanks again for your time, and please let us know which option you prefer. Which one would you choose? It might be better to look for another way. The government said on Monday that several companies will receive support during the following months. Although the results were good, the team was not able to finish the project without additional information. However, there are different reasons for this.|`;
+
+// --- Images ---
+  // 4 GB: WAV, AVI, WebP and MP4 cannot count further. Encrypted files are at most 2 % larger and still fit
+  const MAX_BYTES = 4000000000;
+  const MAX_SOUND = 1000000000; // sound has to be decoded in one piece
+  const MAX_PREVIEW = 100 * 1024 * 1024; // larger images are not shown, only encrypted
+  // Files are kept in memory after selecting: small ones at once, larger ones while the password is typed
+  const COPY_NOW = 32000000, MAX_COPY = navigator.deviceMemory >= 8 ? 1000000000 : 250000000;
+  class FileError extends Error {} // its message is shown to the user
+  const TOO_LARGE = 'File too large (max. 4 GB).';
+  const UNREADABLE = 'File could not be read.', NO_MEMORY = 'Not enough memory.';
+  const isUnreadable = err => ['NotReadableError','NotFoundError'].includes(err.name); // moved, changed or not on the device
+  const SIG = [137,80,78,71,13,10,26,10];
+  const UserError = Error;
+  const isPng = b => SIG.every((v, i) => b[i] === v);
+  const isGif = b => ascii(b, 0, 4) === 'GIF8';
+  const isWebp = b => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP';
+  const isImage = b => isPng(b) || isGif(b) || isWebp(b) || (b[0] === 0xFF && b[1] === 0xD8) || ascii(b, 0, 2) === 'BM'
+    || ['II*\0','MM\0*'].includes(ascii(b, 0, 4)) || (ascii(b, 4, 4) === 'ftyp' && !videoKind(b)); // JPEG, BMP, TIFF, HEIC/AVIF
+  const pipe = async (blob, transform) =>
+    new Uint8Array(await new Response(blob.stream().pipeThrough(transform)).arrayBuffer());
+  const ascii = (b, i, n) => String.fromCharCode(...b.subarray(i, i + n));
+
+// --- Encrypted image: a noise PNG, written and read piece by piece ---
+const CRC = Array.from({length:256}, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
+  return n | 0;
+});
+const CRC8 = [CRC]; // for 8 bytes at a time
+for (let k = 1; k < 8; k++) CRC8.push(CRC8[k-1].map(n => CRC[n & 255] ^ n >>> 8));
+const [T0, T1, T2, T3, T4, T5, T6, T7] = CRC8.map(x => Int32Array.from(x));
+function chunk(type, data){
+  const out = new Uint8Array(12 + data.length), v = new DataView(out.buffer);
+  v.setUint32(0, data.length);
+  for (let i = 0; i < 4; i++) out[4+i] = type.charCodeAt(i);
+  out.set(data, 8);
+  let c = -1;
+  let i = 4;
+  for (const end = data.length; i < end; i += 8){
+    c ^= out[i] | out[i+1] << 8 | out[i+2] << 16 | out[i+3] << 24;
+    c = T7[c & 255] ^ T6[c >>> 8 & 255] ^ T5[c >>> 16 & 255] ^ T4[c >>> 24] ^ T3[out[i+4]] ^ T2[out[i+5]] ^ T1[out[i+6]] ^ T0[out[i+7]];
+  }
+  for (; i < 8 + data.length; i++) c = T0[(c ^ out[i]) & 255] ^ (c >>> 8);
+  v.setUint32(8 + data.length, ~c);
+  return out;
+}
+// Takes encrypted bytes, three per pixel. Noise cannot be compressed, so it is stored as it is
+function noisePng(w, h){
+  const stride = w * 3 + 1, total = stride * h, store = blobStore(), part = 65535;
+  const ihdr = new Uint8Array(13), v = new DataView(ihdr.buffer);
+  v.setUint32(0, w); v.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  let block = null, room = 0, filled = 0, done = 0, column = 0, a = 1, b = 0;
+  const open = () => {
+    const size = Math.min(16 * part, total - done), count = Math.ceil(size / part), first = done ? 0 : 2;
+    block = new Uint8Array(first + size + 5 * count + (done + size === total ? 4 : 0));
+    if (first) block.set([0x78, 1]);
+    filled = first; room = size;
+  };
+  const put = data => { // data stays within one row
+    for (let p = 0; p < data.length;){
+      if (!block) open();
+      const inPart = done % part, n = Math.min(data.length - p, part - inPart, room);
+      if (!inPart){
+        const size = Math.min(part, total - done);
+        block.set([done + size === total ? 1 : 0, size & 255, size >> 8, ~size & 255, ~size >> 8 & 255], filled);
+        filled += 5;
+      }
+      block.set(data.subarray(p, p + n), filled);
+      for (let i = p; i < p + n;){ // checksum
+        for (const end = Math.min(p + n, i + 3800); i < end; i++){ a += data[i]; b += a; }
+        a %= 65521; b %= 65521;
+      }
+      filled += n; p += n; done += n; room -= n;
+      if (!room){
+        if (done === total) new DataView(block.buffer).setUint32(filled, b * 65536 + a);
+        store.add(chunk('IDAT', block));
+        block = null;
+      }
+    }
+  };
+  const zero = new Uint8Array(1);
+  return {
+    add(bytes){
+      for (let p = 0; p < bytes.length;){
+        if (!column) { put(zero); column = 1; }
+        const n = Math.min(stride - column, bytes.length - p);
+        put(bytes.subarray(p, p + n));
+        p += n; column = (column + n) % stride;
+      }
+    },
+    finish(){ return store.finish([new Uint8Array(SIG), chunk('IHDR', ihdr)], [chunk('IEND', new Uint8Array(0))], 'image/png'); }
+  };
+}
+// The encrypted bytes of a noise PNG; also reads it after another program has repacked it without loss
+async function* noisePixels(blob){
+  const bad = new UserError('Not an unaltered cipher PNG.'), read = reader(blob), idat = [];
+  let w = 0, h = 0, bpp = 0;
+  for await (const x of pngChunks(read, blob.size)){
+    if (x.type === 'IHDR'){
+      const d = (await read(x.start, 13)).slice(), v = new DataView(d.buffer);
+      w = v.getUint32(0); h = v.getUint32(4);
+      if (d[8] !== 8 || (d[9] !== 2 && d[9] !== 6) || d[12] !== 0) throw bad;
+      bpp = d[9] === 2 ? 3 : 4;
+    } else if (x.type === 'IDAT') idat.push(blob.slice(x.start, x.end));
+  }
+  if (!w || !h || !idat.length) throw bad;
+  const stride = w * bpp, stream = new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const row = new Uint8Array(stride + 1), above = new Uint8Array(stride);
+  const lines = Math.max(1, Math.min(h, Math.floor(4194304 / (w * 3))));
+  let filled = 0, y = 0, out = null, o = 0;
+  try {
+  while (y < h){
+    const { value, done } = await stream.read();
+    if (done) throw bad;
+    for (let p = 0; p < value.length && y < h;){
+      const n = Math.min(row.length - filled, value.length - p);
+      row.set(value.subarray(p, p + n), filled);
+      filled += n; p += n;
+      if (filled < row.length) continue;
+      filled = 0;
+      const f = row[0], px = row.subarray(1);
+      if (f) for (let x = 0; x < stride; x++){
+        const a = x >= bpp ? px[x-bpp] : 0, b = above[x], c = x >= bpp ? above[x-bpp] : 0;
+        const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - c - c);
+        px[x] += f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      above.set(px);
+      if (!out){ out = new Uint8Array(Math.min(lines, h - y) * w * 3); o = 0; }
+      if (bpp === 3){ out.set(px, o); o += stride; }
+      else for (let x = 0; x < stride; x += 4){ out[o++] = px[x]; out[o++] = px[x+1]; out[o++] = px[x+2]; }
+      y++;
+      if (o === out.length){ yield out; out = null; }
+    }
+  }
+  } finally { stream.cancel().catch(() => {}); }
+}
+async function* pngChunks(read, size){
+  for (let at = 8; at + 12 <= size;){
+    const b = await read(at, 8), length = new DataView(b.buffer, b.byteOffset).getUint32(0), type = ascii(b, 4, 4);
+    yield { type, at, start: at + 8, end: Math.min(size, at + 8 + length), next: Math.min(size, at + 12 + length) };
+    if (type === 'IEND') return;
+    at += 12 + length;
+  }
+}
+
+// --- Animations: one format for all, animated WebP, before and after encryption ---
+  // Collects bits, lowest first
+  class BitWriter {
+    constructor(size = 4096){ this.data = new Uint8Array(size); this.length = 0; this.acc = 0; this.count = 0; }
+    put(value, bits){ // at most 24 bits
+      let acc = this.acc | value << this.count, count = this.count + bits;
+      if (this.length + 4 > this.data.length){
+        const larger = new Uint8Array(this.data.length * 2);
+        larger.set(this.data); this.data = larger;
+      }
+      while (count >= 8){ this.data[this.length++] = acc & 255; acc >>>= 8; count -= 8; }
+      this.acc = acc; this.count = count;
+    }
+    finish(){ if (this.count) this.put(0, 8 - this.count); return this.data.subarray(0, this.length); }
+  }
+
+  const u24 = n => [n & 255, n >> 8 & 255, n >> 16 & 255];
+  function riffChunk(type, ...parts){
+    const size = parts.reduce((sum, part) => sum + part.length, 0), out = new Uint8Array(8 + size + (size & 1));
+    for (let i = 0; i < 4; i++) out[i] = type.charCodeAt(i);
+    new DataView(out.buffer).setUint32(4, size, true);
+    let p = 8;
+    for (const part of parts){ out.set(part, p); p += part.length; }
+    return out;
+  }
+  // frames: { x, y, w, h, ms, blend, data }, data = lossless picture ("VP8L")
+  const webpFrame = f => riffChunk('ANMF', [...u24(f.x / 2), ...u24(f.y / 2), ...u24(f.w - 1), ...u24(f.h - 1),
+    ...u24(f.ms), f.blend ? 0 : 2], riffChunk('VP8L', f.data));
+  function webpHead(w, h, plays, size, icc, alpha){ // size: of all frames
+    const parts = [riffChunk('VP8X', [2 | (alpha ? 16 : 0) | (icc ? 32 : 0), 0, 0, 0, ...u24(w - 1), ...u24(h - 1)])];
+    if (icc) parts.push(riffChunk('ICCP', icc));
+    parts.push(riffChunk('ANIM', [0, 0, 0, 0, plays & 255, plays >> 8]));
+    return join([toAscii('RIFF'), u32le(4 + parts.reduce((sum, x) => sum + x.length, size)), toAscii('WEBP'), ...parts]);
+  }
+
+// --- Encrypted animation: every pixel (RGB) carries three encrypted bytes, like the noise PNG ---
+  const REVERSED = Uint8Array.from({ length: 256 }, (_, i) => parseInt(i.toString(2).padStart(8, '0').split('').reverse().join(''), 2));
+  function noiseHead(w, h, size){
+    const out = new BitWriter(size);
+    out.put(0x2F, 8); out.put(w - 1, 14); out.put(h - 1, 14); out.put(0, 4); // no alpha
+    out.put(0, 3);                                                            // no transforms, no cache
+    for (let channel = 0; channel < 3; channel++){                            // plain 8-bit codes
+      out.put(0, 1); out.put(8, 4);
+      for (let i = 0; i < 12; i++) out.put(i === 2 || i === 11 ? 1 : 0, 3);
+      out.put(0, 1);
+      for (let i = 0; i < 256; i++) out.put(1, 1);
+      if (channel === 0) out.put(0, 24);
+    }
+    out.put(5, 3); out.put(255, 8); out.put(1, 4);                            // alpha 255, no repeats
+    return out;
+  }
+
+  // Takes encrypted bytes and turns them into an animation, 20 pictures per second
+  function noiseWebp(w, h){
+    const picture = new Uint8Array(w * h * 3), store = blobStore();
+    let filled = 0;
+    return {
+      add(bytes){
+        for (let p = 0; p < bytes.length;){
+          const n = Math.min(picture.length - filled, bytes.length - p);
+          picture.set(bytes.subarray(p, p + n), filled);
+          filled += n; p += n;
+          if (filled < picture.length) continue;
+          filled = 0;
+          const out = noiseHead(w, h, picture.length + 512);
+          for (let i = 0; i < picture.length; i += 3){
+            out.put(REVERSED[picture[i+1]] | REVERSED[picture[i]] << 8 | REVERSED[picture[i+2]] << 16, 24);
+          }
+          store.add(webpFrame({ x: 0, y: 0, w, h, ms: 50, data: out.finish() }));
+        }
+      },
+      finish(){ return store.finish([webpHead(w, h, 0, store.size)], [], 'image/webp'); }
+    };
+  }
+
+  // The encrypted bytes of a noise WebP, picture by picture
+  async function* noiseFrames(blob){
+    const bad = new UserError('Not an unaltered cipher WebP.'), read = reader(blob, STEP);
+    let head = null, size = 0;
+    for await (const x of riffItems(read, blob.size, [])){
+      if (x.type === 'VP8X'){
+        const b = await read(x.start, 10), w = (b[4] | b[5] << 8) + 1, h = (b[7] | b[8] << 8) + 1;
+        head = noiseHead(w, h); size = w * h * 3;
+      } else if (x.type === 'ANMF'){
+        const data = await read(x.start + 24, x.end - x.start - 24);
+        if (!head || data.length < head.length + size || !head.data.subarray(0, head.length).every((y, i) => y === data[i])) throw bad;
+        const out = new Uint8Array(size), shift = head.count;
+        let p = head.length;
+        const next = () => REVERSED[(data[p] | data[++p] << 8) >> shift & 255];
+        for (let o = 0; o < size; o += 3){ out[o+1] = next(); out[o] = next(); out[o+2] = next(); }
+        yield out;
+      }
+    }
+    if (!head) throw bad;
+  }
+
+// --- Lossless WebP picture (VP8L): palette or prediction, repeats (LZ77), Huffman codes ---
+  // Pixels are 32-bit numbers: red | green << 8 | blue << 16 | alpha << 24
+  function codeLengths(counts, limit){
+    const symbols = [];
+    counts.forEach((n, s) => { if (n) symbols.push(s); });
+    const lengths = new Uint8Array(counts.length);
+    if (symbols.length < 2) return lengths;
+    for (let round = 0; ; round++){
+      const weight = n => Math.max(1, Math.floor(n / 2 ** round));
+      let nodes = symbols.map(s => ({ n: weight(counts[s]), s })).sort((a, b) => a.n - b.n), i = 0, j = 0;
+      const joined = [], take = () => j >= joined.length || (i < nodes.length && nodes[i].n <= joined[j].n) ? nodes[i++] : joined[j++];
+      while (nodes.length - i + joined.length - j > 1){ const a = take(), b = take(); joined.push({ n: a.n + b.n, a, b }); }
+      let deepest = 0;
+      const stack = [[joined[joined.length - 1], 0]];
+      while (stack.length){
+        const [node, depth] = stack.pop();
+        if (node.a) stack.push([node.a, depth + 1], [node.b, depth + 1]);
+        else { lengths[node.s] = depth; deepest = Math.max(deepest, depth); }
+      }
+      if (deepest <= limit) return lengths;
+    }
+  }
+  function huffmanCodes(lengths){
+    const codes = new Uint16Array(lengths.length);
+    let code = 0;
+    for (let bits = 1; bits <= 15; bits++, code <<= 1){
+      for (let s = 0; s < lengths.length; s++) if (lengths[s] === bits){
+        codes[s] = (REVERSED[code & 255] << 8 | REVERSED[code >> 8]) >> (16 - bits);
+        code++;
+      }
+    }
+    return codes;
+  }
+  // Writes a code table; returns { lengths, codes } for the data that follows
+  function writeCode(out, counts){
+    const used = counts.reduce((sum, n) => sum + (n > 0), 0), only = counts.findIndex(n => n > 0);
+    if (used < 2 && only < 256){ // one value: takes no bits at all
+      out.put(5, 3); out.put(Math.max(0, only), 8);
+      return { lengths: new Uint8Array(counts.length), codes: new Uint16Array(counts.length) };
+    }
+    if (used < 2) counts[0] = 1;
+    const lengths = codeLengths(counts, 15), tokens = [];
+    for (let i = 0; i < lengths.length;){
+      let run = 1;
+      while (i + run < lengths.length && lengths[i+run] === lengths[i]) run++;
+      i += run;
+      if (lengths[i-1] === 0){
+        while (run >= 11){ const n = Math.min(138, run); tokens.push([18, n - 11, 7]); run -= n; }
+        if (run >= 3){ tokens.push([17, run - 3, 3]); run = 0; }
+      } else {
+        tokens.push([lengths[i-1]]); run--;
+        while (run >= 3){ const n = Math.min(6, run); tokens.push([16, n - 3, 2]); run -= n; }
+      }
+      while (run-- > 0) tokens.push([lengths[i-1]]);
+    }
+    const order = [17,18,0,1,2,3,4,5,16,6,7,8,9,10,11,12,13,14,15], small = new Uint32Array(19);
+    for (const [s] of tokens) small[s]++;
+    if (small.filter(n => n).length < 2) small[small[0] ? 1 : 0]++;
+    const smallLengths = codeLengths(small, 7), smallCodes = huffmanCodes(smallLengths);
+    let count = 19;
+    while (count > 4 && !smallLengths[order[count-1]]) count--;
+    out.put(0, 1); out.put(count - 4, 4);
+    for (let i = 0; i < count; i++) out.put(smallLengths[order[i]], 3);
+    out.put(0, 1);
+    for (const [s, extra, bits] of tokens){ out.put(smallCodes[s], smallLengths[s]); if (bits) out.put(extra, bits); }
+    return { lengths, codes: huffmanCodes(lengths) };
+  }
+
+  // Finds repeated pixel runs: length 0 = single pixel, otherwise copy from `distance` before
+  function findRepeats(px, width, minimum){
+    const n = px.length, head = new Int32Array(65536).fill(-1), before = new Int32Array(n);
+    const lengths = new Uint16Array(n), distances = new Int32Array(n);
+    let steps = 0, best = 0, distance = 0;
+    const hash = i => Math.imul(Math.imul(px[i], 0x9E3779B1) ^ Math.imul(px[i+1], 0x85EBCA6B) ^ px[i+2], 0xC2B2AE35) >>> 16;
+    const search = i => {
+      best = distance = 0;
+      if (i + 3 > n) return;
+      const most = Math.min(4095, n - i);
+      const test = from => {
+        if (from < 0 || px[from + best] !== px[i + best] || px[from] !== px[i]) return;
+        let k = 0;
+        while (k < most && px[from + k] === px[i + k]) k++;
+        if (k > best){ best = k; distance = i - from; }
+      };
+      test(i - 1); test(i - width);
+      const key = hash(i);
+      for (let from = head[key], tries = 48; from >= 0 && i - from < 1000000 && tries > 0 && best < 256 && best < most; from = before[from], tries--) test(from);
+      before[i] = head[key]; head[key] = i;
+    };
+    search(0);
+    for (let i = 0; i < n; steps++){
+      let length = best, from = distance, end = i + 1;
+      if (length >= minimum && length < 64 && end < n){ // is a longer run possible one pixel later?
+        search(end++);
+        if (best > length){ i++; continue; }
+      }
+      if (length >= minimum){ lengths[steps] = length; distances[steps] = from; } else length = 1;
+      for (i += length; end < i; end++) if (end + 3 <= n){ const key = hash(end); before[end] = head[key]; head[key] = end; }
+      if (i < n && end === i) search(i);
+    }
+    return { steps, lengths, distances };
+  }
+
+  function writePixels(out, px, width, isMain){
+    const { steps, lengths, distances } = findRepeats(px, width, isMain ? 4 : 3);
+    const near = d => d === width ? 1 : d === 1 ? 2 : d === width + 1 ? 3 : d === width - 1 ? 4 : d + 120;
+    const prefix = n => { if (n < 5) return n - 1; const top = 31 - Math.clz32(n - 1); return 2 * top + (n - 1 >> top - 1 & 1); };
+    const putPrefixed = (code, n) => {
+      const p = prefix(n);
+      out.put(code.codes[p + code.offset], code.lengths[p + code.offset]);
+      if (p > 3) out.put(n - 1 & (1 << (p - 2 >> 1)) - 1, p - 2 >> 1);
+    };
+    const counts = [280, 256, 256, 256, 40].map(size => new Uint32Array(size)); // green, red, blue, alpha, distance
+    for (let step = 0, i = 0; step < steps; step++){
+      const x = px[i];
+      if (lengths[step]){ counts[0][256 + prefix(lengths[step])]++; counts[4][prefix(near(distances[step]))]++; i += lengths[step]; }
+      else { counts[0][x >> 8 & 255]++; counts[1][x & 255]++; counts[2][x >> 16 & 255]++; counts[3][x >>> 24]++; i++; }
+    }
+    out.put(0, isMain ? 2 : 1); // no colour cache, one set of codes
+    const [green, red, blue, alpha, far] = counts.map(c => writeCode(out, c));
+    const run = { ...green, offset: 256 }, onlyGreen = ![red, blue, alpha].some(c => c.lengths.some(n => n)); // palette
+    far.offset = 0;
+    for (let step = 0, i = 0; step < steps; step++){
+      if (lengths[step]){ putPrefixed(run, lengths[step]); putPrefixed(far, near(distances[step])); i += lengths[step]; continue; }
+      const x = px[i++], r = x & 255, g = x >> 8 & 255, b = x >> 16 & 255, a = x >>> 24;
+      out.put(green.codes[g], green.lengths[g]);
+      if (onlyGreen) continue;
+      out.put(red.codes[r], red.lengths[r]);
+      out.put(blue.codes[b], blue.lengths[b]); out.put(alpha.codes[a], alpha.lengths[a]);
+    }
+  }
+
+  // Difference of two pixels, channel by channel
+  const minus = (x, y) => ((0x00FF00FF + (x & 0xFF00FF00) - (y & 0xFF00FF00) & 0xFF00FF00) |
+    (0xFF00FF00 + (x & 0x00FF00FF) - (y & 0x00FF00FF) & 0x00FF00FF)) >>> 0;
+
+  function encodePicture(px, w, h){
+    const out = new BitWriter(), colours = new Set();
+    let last = -1, alpha = 0;
+    for (const x of px){
+      if (x === last) continue;
+      last = x;
+      if (x >>> 24 !== 255) alpha = 1;
+      if (colours.size <= 256) colours.add(x);
+    }
+    out.put(0x2F, 8); out.put(w - 1, 14); out.put(h - 1, 14); out.put(alpha, 1); out.put(0, 3);
+    if (colours.size <= 256){
+      const palette = Uint32Array.from(colours).sort(), index = new Map(Array.from(palette, (x, i) => [x, i]));
+      out.put(7, 3); out.put(palette.length - 1, 8);
+      writePixels(out, palette.map((x, i) => i ? minus(x, palette[i-1]) : x), palette.length, false);
+      out.put(0, 1);
+      // Up to 16 colours: several pixels share one
+      const pack = palette.length <= 2 ? 3 : palette.length <= 4 ? 2 : palette.length <= 16 ? 1 : 0;
+      const width = Math.ceil(w / (1 << pack)), packed = new Uint32Array(width * h), bits = 8 >> pack;
+      let colour = px[0], number = index.get(colour);
+      for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++){
+        if (px[i] !== colour){ colour = px[i]; number = index.get(colour); }
+        packed[y * width + (x >> pack)] |= number << 8 + (x & (1 << pack) - 1) * bits;
+      }
+      writePixels(out, packed, width, true);
+      return out.finish();
+    }
+    // Many colours: subtract green, then predict each pixel from its left or upper neighbour
+    out.put(5, 3); out.put(1, 3); out.put(7, 3);
+    const blocks = Math.ceil(w / 512) * Math.ceil(h / 512);
+    writePixels(out, new Uint32Array(blocks).fill(0xFF000B00), Math.ceil(w / 512), false);
+    out.put(0, 1);
+    const plain = new Uint32Array(px.length), rest = new Uint32Array(px.length);
+    for (let i = 0; i < px.length; i++){ const x = px[i], g = x >> 8 & 255; plain[i] = minus(x, g | g << 16); }
+    const apart = (x, y) => Math.abs((x & 255) - (y & 255)) + Math.abs((x >> 8 & 255) - (y >> 8 & 255)) +
+      Math.abs((x >> 16 & 255) - (y >> 16 & 255)) + Math.abs((x >>> 24) - (y >>> 24));
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++){
+      let guess = 0xFF000000;
+      if (y && x){
+        const left = plain[i-1], up = plain[i-w], corner = plain[i-w-1];
+        guess = apart(up, corner) < apart(left, corner) ? left : up;
+      } else if (y || x) guess = plain[x ? i - 1 : i - w];
+      rest[i] = minus(plain[i], guess);
+    }
+    writePixels(out, rest, w, true);
+    return out.finish();
+  }
+
+  // Unchanged pixels transparent (`changes`) or repeated (`whole`): whichever is smaller
+  function encodeSmallest(whole, changes, w, h, both){
+    const data = encodePicture(changes || whole, w, h), other = both ? encodePicture(whole, w, h) : data;
+    return (other.length < data.length ? other : data).slice();
+  }
+  // Background workers: do the same job for many pieces on all processor cores. They only know what
+  // they are given, so they get the source code of `job` and of everything it uses
+  const cores = () => Math.min(8, navigator.hardwareConcurrency || 2);
+  function crew(count, job, ...uses){
+    const url = URL.createObjectURL(new Blob([[...uses, job, `onmessage = e => postMessage(${job.name}(...e.data));`].join('\n')], { type: 'text/javascript' }));
+    const workers = [], here = open => { try { open.resolve(job(...open.data)); } catch (err){ open.reject(err); } };
+    for (let i = 0; i < count; i++){
+      try {
+        const worker = new Worker(url), jobs = [];
+        worker.onmessage = e => jobs.shift().resolve(e.data);
+        worker.onerror = () => { workers.splice(workers.findIndex(x => x.jobs === jobs), 1); jobs.splice(0).forEach(here); };
+        workers.push({ worker, jobs });
+      } catch (_e){ break; } // not allowed here: without them
+    }
+    return {
+      run: (...data) => new Promise((resolve, reject) => {
+        const next = workers.reduce((x, y) => !x || y.jobs.length < x.jobs.length ? y : x, null);
+        if (!next) return here({ data, resolve, reject });
+        next.jobs.push({ data, resolve, reject }); next.worker.postMessage(data);
+      }),
+      close(){ workers.forEach(x => x.worker.terminate()); URL.revokeObjectURL(url); }
+    };
+  }
+
+  // pictures: async sequence of { screen, ms } with the complete visible picture each time
+  async function toAnimatedWebp({ w, h, plays, icc, frames }, pictures, progress = () => {}){
+    if (w > 16384 || h > 16384) throw new Error('Too large.');
+    progress(0);
+    const store = blobStore();
+    const count = w * h * frames.length < 2000000 ? 0 : cores(), jobs = [], pool = crew(count, encodeSmallest,
+      `const REVERSED = new Uint8Array([${REVERSED}]), minus = ${minus};`, BitWriter, codeLengths, huffmanCodes, writeCode, findRepeats, writePixels, encodePicture);
+    let last = null, alpha = false, done = 0, pause = performance.now();
+    const finishFrame = async () => { const { data, ...frame } = jobs.shift(); store.add(webpFrame({ ...frame, data: await data })); progress(++done / frames.length); };
+    try {
+    for await (const { screen, ms } of pictures){
+      let x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1, blend = false;
+      if (last){ // only the changed area
+        x0 = w; y0 = h; x1 = y1 = 0; blend = true;
+        for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (screen[i] !== last[i]){
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y;
+          if (screen[i] >>> 24 !== 255) blend = false;
+        }
+        if (x0 > x1) x0 = y0 = 0;
+        x0 &= ~1; y0 &= ~1;
+      }
+      const W = x1 - x0 + 1, H = y1 - y0 + 1, whole = new Uint32Array(W * H), changes = new Uint32Array(blend ? W * H : 0);
+      let changed = 0;
+      for (let y = 0, o = 0; y < H; y++) for (let x = 0, i = (y0 + y) * w + x0; x < W; x++, i++, o++){
+        whole[o] = screen[i];
+        if (blend && screen[i] !== last[i]){ changes[o] = screen[i]; changed++; }
+      }
+      const both = blend && changed * 10 > W * H && whole.every(x => x >>> 24 === 255);
+      alpha = alpha || blend || screen.some(x => x >>> 24 !== 255);
+      jobs.push({ x: x0, y: y0, w: W, h: H, ms: Math.min(0xFFFFFF, ms), blend, data: pool.run(whole, blend ? changes : null, W, H, both) });
+      last = screen.slice();
+      if (jobs.length > 2 * count) await finishFrame();
+      if (performance.now() - pause > 100){ await wait(0); pause = performance.now(); } // keeps the page responsive
+    }
+    while (jobs.length) await finishFrame();
+    } finally { pool.close(); }
+    return store.finish([webpHead(w, h, Math.min(65535, plays), store.size, icc, alpha)], [], 'image/webp');
+  }
+  // Browsers show very short GIF/PNG frames for 0.1 s; written out so that every program does
+  const frameTime = ms => ms <= 10 ? 100 : Math.round(ms);
+
+// --- Reading GIF ---
+  function parseGif(b){
+    const u16 = p => b[p] | b[p+1] << 8, palette = flags => flags & 128 ? 6 << (flags & 7) : 0;
+    const skip = p => { while (b[p]) p += b[p] + 1; return p + 1; };
+    const gif = { w: u16(6), h: u16(8), plays: 1, frames: [] }, shared = palette(b[10]);
+    let p = 13 + shared, control = {};
+    while (p < b.length && b[p] !== 0x3B){
+      if (b[p] === 0x2C){
+        const own = palette(b[p+9]);
+        gif.frames.push({ ...control, x: u16(p + 1), y: u16(p + 3), w: u16(p + 5), h: u16(p + 7), interlaced: b[p+9] & 64,
+          colours: own ? b.subarray(p + 10, p + 10 + own) : b.subarray(13, 13 + shared), data: p + 10 + own });
+        p = skip(p + 11 + own); control = {};
+      } else if (b[p] === 0x21){
+        if (b[p+1] === 0xF9) control = { after: b[p+3] >> 2 & 7, ms: u16(p + 4) * 10, clear: b[p+3] & 1 ? b[p+6] : -1 };
+        if (b[p+1] === 0xFF && /^(NETSCAPE2\.0|ANIMEXTS1\.0)$/.test(ascii(b, p + 3, 11)) && (b[p+15] & 7) === 1){
+          const repeats = u16(p + 16);
+          gif.plays = repeats ? repeats + 1 : 0;
+        }
+        p = skip(p + 2);
+      } else p++;
+    }
+    return gif;
+  }
+
+  // LZW; returns the colour numbers that could be read
+  function unpackGif(b, p, size){
+    const out = new Uint8Array(size), first = b[p], clear = 1 << first, from = new Uint16Array(4096), value = new Uint8Array(4096), stack = new Uint8Array(4097);
+    let width = first + 1, next = clear + 2, old = -1, head = 0, acc = 0, bits = 0, n = 0;
+    for (p++; b[p]; p += b[p] + 1) for (let i = p + 1; i <= p + b[p]; i++){
+      acc |= b[i] << bits; bits += 8;
+      while (bits >= width){
+        const code = acc & (1 << width) - 1;
+        acc >>>= width; bits -= width;
+        if (code === clear){ width = first + 1; next = clear + 2; old = -1; continue; }
+        if (code === clear + 1 || n >= size || code > next || (old < 0 && code > clear)) return out.subarray(0, n);
+        let c = code, top = 0;
+        if (code === next){ if (old < 0) return out.subarray(0, n); stack[top++] = head; c = old; }
+        while (c > clear){ stack[top++] = value[c]; c = from[c]; }
+        stack[top++] = head = c;
+        while (top && n < size) out[n++] = stack[--top];
+        if (old >= 0 && next < 4096){
+          from[next] = old; value[next] = head; next++;
+          if (next === 1 << width && width < 12) width++;
+        }
+        old = code;
+      }
+    }
+    return out.subarray(0, n);
+  }
+
+  function* gifPictures(b, { w, h, frames }){
+    const screen = new Uint32Array(w * h);
+    for (const f of frames){
+      const saved = f.after === 3 ? screen.slice() : null, numbers = unpackGif(b, f.data, f.w * f.h);
+      const colours = new Uint32Array(256).fill(0xFF000000);
+      for (let i = 0; 3 * i < f.colours.length; i++) colours[i] = (f.colours[3*i] | f.colours[3*i+1] << 8 | f.colours[3*i+2] << 16 | 0xFF000000) >>> 0;
+      const rows = [];
+      if (f.interlaced) for (const [start, step] of [[0, 8], [4, 8], [2, 4], [1, 2]]) for (let y = start; y < f.h; y += step) rows.push(y);
+      for (let i = 0; i < numbers.length; i++){
+        const x = f.x + i % f.w, line = Math.floor(i / f.w), y = f.y + (f.interlaced ? rows[line] : line);
+        if (numbers[i] !== f.clear && x < w && y < h) screen[y * w + x] = colours[numbers[i]];
+      }
+      yield { screen, ms: frameTime(f.ms || 0) };
+      if (saved) screen.set(saved);
+      else if (f.after === 2) for (let y = f.y; y < Math.min(h, f.y + f.h); y++) screen.fill(0, y * w + Math.min(w, f.x), y * w + Math.min(w, f.x + f.w));
+    }
+  }
+
+// --- Reading animated PNG ---
+  function parsePng(b){
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength), png = { frames: [] };
+    let frame = null;
+    for (let p = 8; p + 12 <= b.length;){
+      const size = v.getUint32(p), type = ascii(b, p + 4, 4), data = b.subarray(p + 8, p + 8 + size);
+      if (type === 'IHDR') Object.assign(png, { w: v.getUint32(p + 8), h: v.getUint32(p + 12), depth: data[8], type: data[9], interlaced: data[12] });
+      else if (type === 'acTL') png.plays = v.getUint32(p + 12);
+      else if (type === 'fcTL'){
+        const n = i => v.getUint32(p + 8 + 4 * i), unit = v.getUint16(p + 30) || 100;
+        frame = { w: n(1), h: n(2), x: n(3), y: n(4), ms: v.getUint16(p + 28) * 1000 / unit, after: data[24], over: data[25], data: [] };
+        png.frames.push(frame);
+      } else if (type === 'IDAT'){ if (frame) frame.data.push(data); }
+      else if (type === 'fdAT'){ if (frame) frame.data.push(data.subarray(4)); }
+      else if (type === 'PLTE' || type === 'tRNS' || type === 'iCCP') png[type] = data;
+      else if (type === 'IEND') break;
+      p += 12 + size;
+    }
+    return png;
+  }
+
+  async function unpackPng({ depth, type, interlaced, PLTE: palette, tRNS: clear }, { w, h, data }){
+    const samples = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type], bits = samples * depth, bpp = Math.max(1, bits >> 3);
+    const raw = await pipe(new Blob(data), new DecompressionStream('deflate')), out = new Uint32Array(w * h);
+    const scale = type === 3 || depth >= 8 ? 1 : 255 / ((1 << depth) - 1), to8 = x => depth === 16 ? Math.round(x / 257) : x * scale;
+    const passes = interlaced ? [[0,0,8,8],[4,0,8,8],[0,4,4,8],[2,0,4,4],[0,2,2,4],[1,0,2,2],[0,1,1,2]] : [[0,0,1,1]];
+    let pos = 0;
+    for (const [x0, y0, dx, dy] of passes){
+      const pw = Math.ceil((w - x0) / dx), ph = Math.ceil((h - y0) / dy), stride = Math.ceil(pw * bits / 8);
+      if (pw <= 0 || ph <= 0) continue;
+      let above = new Uint8Array(stride);
+      for (let y = 0; y < ph; y++){
+        const filter = raw[pos], line = raw.subarray(pos + 1, pos + 1 + stride);
+        if (line.length < stride) throw new Error('Damaged PNG.');
+        pos += stride + 1;
+        if (filter) for (let i = 0; i < stride; i++){
+          const a = i >= bpp ? line[i-bpp] : 0, b = above[i], c = i >= bpp ? above[i-bpp] : 0;
+          const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - c - c);
+          line[i] += filter === 1 ? a : filter === 2 ? b : filter === 3 ? (a + b) >> 1 : pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        }
+        above = line;
+        const sample = i => depth === 8 ? line[i] : depth === 16 ? line[2*i] << 8 | line[2*i+1] :
+          line[i * depth >> 3] >> (8 - depth - (i * depth & 7)) & ((1 << depth) - 1);
+        for (let x = 0; x < pw; x++){
+          const i = x * samples, s = sample(i);
+          let r, g, b, a = 255;
+          if (type === 3){ r = palette[3*s]; g = palette[3*s+1]; b = palette[3*s+2]; if (clear && s < clear.length) a = clear[s]; }
+          else {
+            const colour = type & 2, s1 = colour ? sample(i + 1) : s, s2 = colour ? sample(i + 2) : s;
+            r = to8(s); g = to8(s1); b = to8(s2);
+            if (type & 4) a = to8(sample(i + samples - 1));
+            else if (clear && [s, s1, s2].slice(0, samples).every((x, k) => x === (clear[2*k] << 8 | clear[2*k+1]))) a = 0;
+          }
+          out[(y0 + y * dy) * w + x0 + x * dx] = (r | g << 8 | b << 16 | a << 24) >>> 0;
+        }
+      }
+    }
+    return out;
+  }
+
+  async function* pngPictures(png){
+    const { w, h, frames } = png, screen = new Uint32Array(w * h);
+    for (const f of frames){
+      const saved = f.after === 2 ? screen.slice() : null, px = await unpackPng(png, f);
+      for (let y = 0, i = 0; y < f.h; y++) for (let x = 0; x < f.w; x++, i++){
+        const o = (f.y + y) * w + f.x + x, s = px[i], sa = s >>> 24, d = screen[o], da = d >>> 24;
+        if (!f.over || sa === 255 || (sa && !da)) screen[o] = s;
+        else if (sa){ // half-transparent on top of something
+          const under = da * (255 - sa) / 255, a = sa + under, mix = k => Math.round(((s >> k & 255) * sa + (d >> k & 255) * under) / a);
+          screen[o] = (mix(0) | mix(8) << 8 | mix(16) << 16 | Math.round(a) << 24) >>> 0;
+        }
+      }
+      yield { screen, ms: frameTime(f.ms) };
+      if (saved) screen.set(saved);
+      else if (f.after === 1) for (let y = f.y; y < f.y + f.h; y++) screen.fill(0, y * w + f.x, y * w + f.x + f.w);
+    }
+  }
+
+// --- Videos: the file itself is encrypted, picture and sound are never re-encoded ---
+  // Large files are read piece by piece, never as a whole
+  const STEP = 33554432;
+  function reader(blob, ahead = 1048576){
+    let start = 0, data = new Uint8Array(0);
+    return async (at, size) => {
+      if (at < start || at + size > start + data.length){
+        start = at;
+        data = new Uint8Array(await blob.slice(at, at + Math.max(size, ahead)).arrayBuffer());
+      }
+      return data.subarray(at - start, at - start + size);
+    };
+  }
+  // The file with some places overwritten: { at, data } or { at, size } for zeros
+  function patched(blob, kind, patches){
+    const load = reader(blob, STEP);
+    return { kind, size: blob.size, async read(at, size){
+      const out = (await load(at, size)).slice();
+      for (const p of patches){
+        const from = Math.max(at, p.at), to = Math.min(at + out.length, p.at + (p.data ? p.data.length : p.size));
+        if (from >= to) continue;
+        if (p.data) out.set(p.data.subarray(from - p.at, to - p.at), from - at); else out.fill(0, from - at, to - at);
+      }
+      return out;
+    } };
+  }
+  const NOT_VIDEO = 'Not a video.';
+  const openVideo = (blob, kind) => (kind === 'avi' ? openAvi : kind === 'mkv' || kind === 'webm' ? openMatroska : openMp4)(blob, kind);
+
+  // Lists the boxes of an MP4/MOV file (or of one box)
+  function readBoxes(b, p, end){
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength), list = [];
+    while (p + 8 <= end){
+      let size = v.getUint32(p), head = 8;
+      if (size === 1 && p + 16 <= end){ size = Number(v.getBigUint64(p + 8)); head = 16; }
+      if (size === 0) size = end - p;
+      if (size < head) break;
+      list.push({ type: ascii(b, p + 4, 4), at: p, start: p + head, end: Math.min(end, p + size) });
+      p += size;
+    }
+    return list;
+  }
+  const inside = (b, box, ...path) => path.reduce((x, type) => x && readBoxes(b, x.start, x.end).find(y => y.type === type), box);
+
+  // MP4, M4V, MOV, 3GP (HEIC/AVIF images start the same way, but are named in the first box)
+  function isVideo(b){
+    const type = ascii(b, 4, 4);
+    if (type === 'ftyp') return !/^(avi[fs]|he[iv][a-z]|mif1|msf1|crx |jp2 |jxl )$/.test(ascii(b, 8, 4));
+    return ['moov','mdat','wide','free','skip','pnot'].includes(type);
+  }
+  const isMov = b => ascii(b, 4, 4) !== 'ftyp' || ascii(b, 8, 4) === 'qt  ';
+
+  // Position and size of every sample (video frame, sound block) of a track
+  function samplesOf(b, trak){
+    const stbl = inside(b, trak, 'mdia', 'minf', 'stbl'), v = new DataView(b.buffer, b.byteOffset, b.byteLength), list = [];
+    const sizes = inside(b, stbl, 'stsz'), runs = inside(b, stbl, 'stsc'), places = inside(b, stbl, 'stco') || inside(b, stbl, 'co64');
+    if (!sizes || !runs || !places) return list;
+    const same = v.getUint32(sizes.start + 4), total = v.getUint32(sizes.start + 8), wide = places.type === 'co64';
+    for (let chunkNo = 0, run = 0, n = 0; chunkNo < v.getUint32(places.start + 4); chunkNo++){
+      while (run + 1 < v.getUint32(runs.start + 4) && v.getUint32(runs.start + 20 + 12 * run) <= chunkNo + 1) run++;
+      let at = wide ? Number(v.getBigUint64(places.start + 8 + 8 * chunkNo)) : v.getUint32(places.start + 8 + 4 * chunkNo);
+      for (let k = v.getUint32(runs.start + 12 + 12 * run); k > 0 && n < total; k--, n++){
+        const size = same || v.getUint32(sizes.start + 12 + 4 * n);
+        list.push([at, size]);
+        at += size;
+      }
+    }
+    return list;
+  }
+
+  // Boxes at the top level of an MP4/MOV file
+  async function topBoxes(read, size){
+    const list = [];
+    for (let at = 0; at + 8 <= size;){
+      const b = await read(at, 16), v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      let length = v.getUint32(0), head = 8;
+      if (length === 1 && b.length === 16){ length = Number(v.getBigUint64(8)); head = 16; }
+      if (length === 0) length = size - at;
+      if (length < head) break;
+      list.push({ type: ascii(b, 4, 4), at, start: at + head, end: Math.min(size, at + length) });
+      at += length;
+    }
+    return list;
+  }
+
+  // Removes location, date, device, tags and data tracks (e.g. GPS) by overwriting them in
+  // place. Nothing moves, picture and sound stay bit for bit. MOV becomes MP4 where the
+  // contents allow it without loss, otherwise it stays MOV.
+  async function openMp4(blob, kind, sound){
+    const read = reader(blob), top = await topBoxes(read, blob.size), patches = [];
+    const main = top.find(x => x.type === 'moov');
+    if (!main) throw new Error(NOT_VIDEO);
+    const b = (await read(main.at, main.end - main.at)).slice(), v = new DataView(b.buffer), moov = readBoxes(b, 0, b.length)[0];
+    patches.push({ at: main.at, data: b });
+
+    const text = (s, p) => { for (let i = 0; i < 4; i++) b[p + i] = s.charCodeAt(i); };
+    const blank = x => { text('free', x.at + 4); b.fill(0, x.start, x.end); };
+    const handler = trak => { const hdlr = inside(b, trak, 'mdia', 'hdlr'); return hdlr ? ascii(b, hdlr.start + 8, 4) : ''; };
+    const tracks = readBoxes(b, moov.start, moov.end).filter(x => x.type === 'trak');
+    if (!tracks.some(t => handler(t) === (sound ? 'soun' : 'vide'))) throw new Error(NOT_VIDEO);
+    const inPieces = top.some(x => x.type === 'moof'), content = ['vide','soun','text','sbtl','subt','clcp'];
+    const kept = tracks.filter(t => inPieces || content.includes(handler(t)));
+
+    // Data tracks: blank their samples, then the track itself
+    const starts = kept.flatMap(t => {
+      const stbl = inside(b, t, 'mdia', 'minf', 'stbl'), places = inside(b, stbl, 'stco') || inside(b, stbl, 'co64');
+      return places ? Array.from({ length: v.getUint32(places.start + 4) }, (_, i) =>
+        places.type === 'co64' ? Number(v.getBigUint64(places.start + 8 + 8 * i)) : v.getUint32(places.start + 8 + 4 * i)) : [];
+    }).sort((x, y) => x - y);
+    for (const track of tracks) if (!kept.includes(track)){
+      for (const [at, size] of samplesOf(b, track)){
+        let low = 0, high = starts.length; // never into the next piece of picture or sound
+        while (low < high){ const mid = low + high >> 1; if (starts[mid] < at) low = mid + 1; else high = mid; }
+        const end = Math.min(at + size, low < starts.length ? starts[low] : blob.size);
+        if (end > at) patches.push({ at, size: end - at });
+      }
+      blank(track);
+    }
+
+    for (const x of top) if (!['ftyp','styp','moov','mdat','moof','mfra','sidx'].includes(x.type)){
+      patches.push({ at: x.at + 4, data: toAscii('free') }, { at: x.start, size: x.end - x.start });
+    }
+    const spherical = x => x.type === 'uuid' && ascii(b, x.start, 4) === '\xFF\xCC\x82\x63'; // 360° video
+    const walk = (parent, allowed) => {
+      for (const x of readBoxes(b, parent.start, parent.end)){
+        if (allowed && !allowed.includes(x.type) && !spherical(x)) blank(x);
+        else if (x.type === 'trak') walk(x, ['tkhd','tapt','edts','tref','mdia','trgr']);
+        else if (x.type === 'mdia') walk(x, ['mdhd','hdlr','minf','elng']);
+        else if (x.type === 'minf') walk(x, ['vmhd','smhd','nmhd','sthd','gmhd','dinf','stbl']);
+        else if (x.type === 'tref') walk(x, ['chap','subt','sbtl','forc','fall','folw','clcp','cdep','vdep','auxl']);
+        else if (['mvhd','tkhd','mdhd'].includes(x.type)) b.fill(0, x.start + 4, x.start + (b[x.start] ? 20 : 12)); // dates
+        else if (x.type === 'hdlr'){ b.fill(0, x.start + 4, x.start + 8); b.fill(0, x.start + 12, x.end); }         // names
+      }
+    };
+    walk(moov, ['mvhd','trak','mvex','iods']);
+
+    // Sample descriptions: drop vendor and encoder names; can a MOV be an MP4?
+    const entries = kept.flatMap(t => {
+      const stsd = inside(b, t, 'mdia', 'minf', 'stbl', 'stsd');
+      return stsd ? readBoxes(b, stsd.start + 8, stsd.end).map(x => ({ ...x, kind: handler(t) })) : [];
+    });
+    for (const e of entries) if (e.kind === 'vide'){ b.fill(0, e.start + 8, e.start + 24); b.fill(0, e.start + 42, e.start + 74); }
+    if (kind === 'mov' && top[0].type === 'ftyp'){
+      // Older sound description: its decoder settings ("esds") are one level deeper than in MP4
+      const settings = e => {
+        const from = e.start + 28 + (b[e.start + 9] === 1 ? 16 : 0), direct = readBoxes(b, from, e.end);
+        const wave = direct.find(x => x.type === 'wave');
+        return (wave ? readBoxes(b, wave.start, wave.end) : direct).find(x => x.type === 'esds');
+      };
+      if (entries.every(e => e.kind === 'vide' ? ['avc1','avc3','hvc1','hev1','av01','vp09','mp4v'].includes(e.type)
+        : e.kind === 'soun' && e.type === 'mp4a' && b[e.start + 9] < 2 && settings(e))){
+        kind = 'mp4';
+        for (const e of entries) if (e.kind === 'soun' && b[e.start + 9] === 1){
+          const esds = settings(e), data = b.slice(esds.at, esds.end), at = e.start + 28;
+          b.fill(0, e.start + 8, e.start + 16); b.fill(0, e.start + 20, e.start + 24); b[e.start + 19] = 16;
+          b.fill(0, at, e.end); b.set(data, at);
+          v.setUint32(at + data.length, e.end - at - data.length); text('free', at + data.length + 4);
+        }
+        const names = (await read(top[0].at, top[0].end - top[0].at)).slice();
+        names.set(toAscii('mp42'), 8);
+        for (let p = 16; p < names.length; p += 4) if (ascii(names, p, 4) === 'qt  ') names.set(toAscii('isom'), p);
+        patches.push({ at: top[0].at, data: names });
+        for (const t of kept){
+          const dref = inside(b, t, 'mdia', 'minf', 'dinf', 'dref');
+          if (dref) for (const x of readBoxes(b, dref.start + 8, dref.end)) if (x.type === 'alis' && x.end - x.at === 12) text('url ', x.at + 4);
+        }
+      }
+    }
+    return patched(blob, kind, patches);
+  }
+
+  // Elements of an MKV/WebM file in order; the segment, and clusters if wanted (or of unknown
+  // size), are followed by their contents
+  async function* matroskaItems(read, size, clusters){
+    for (let at = 0; at + 2 <= size;){
+      const b = await read(at, 12), idLength = Math.clz32(b[0]) - 23, sizeLength = Math.clz32(b[idLength]) - 23;
+      if (idLength > 4 || sizeLength > 8) return;
+      const id = Array.from(b.subarray(0, idLength), x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+      let length = b[idLength] & (255 >> sizeLength), unknown = length === 255 >> sizeLength;
+      for (let i = 1; i < sizeLength; i++){ length = length * 256 + b[idLength + i]; unknown = unknown && b[idLength + i] === 255; }
+      const start = at + idLength + sizeLength, end = unknown ? size : Math.min(size, start + length);
+      yield { id, at, start, end };
+      at = id === '18538067' || (id === '1F43B675' && (clusters || unknown)) ? start : end;
+    }
+  }
+  // Elements inside a loaded part; tracks are followed by their contents
+  function innerElements(b, p){
+    const list = [];
+    while (p + 2 <= b.length){
+      const at = p, idLength = Math.clz32(b[p]) - 23, sizeLength = Math.clz32(b[p + idLength]) - 23;
+      if (idLength > 4 || sizeLength > 8) break;
+      const id = Array.from(b.subarray(p, p + idLength), x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+      p += idLength;
+      let length = b[p] & (255 >> sizeLength);
+      for (let i = 1; i < sizeLength; i++) length = length * 256 + b[p + i];
+      p += sizeLength;
+      list.push({ id, at, start: p, end: Math.min(b.length, p + length) });
+      if (id !== 'AE') p += length;
+    }
+    return list;
+  }
+  async function openMatroska(blob, kind, sound){
+    const read = reader(blob), patches = [];
+    // Turns an element into empty space ("Void") of the same size
+    const voidHead = size => size - 2 < 127 ? new Uint8Array([0xEC, 0x80 | size - 2]) : new Uint8Array([0xEC, 1, 0, 0, 0, ...u32be(size - 9)]);
+    let found = false;
+    for await (const x of matroskaItems(read, blob.size, false)){
+      if (x.id === '1254C367'){ // tags
+        const head = voidHead(x.end - x.at);
+        patches.push({ at: x.at, data: head }, { at: x.at + head.length, size: x.end - x.at - head.length });
+      } else if (x.id === 'EC') patches.push({ at: x.start, size: x.end - x.start });
+      else if (x.id === '1549A966' || x.id === '1654AE6B'){ // general information, tracks
+        const b = (await read(x.at, x.end - x.at)).slice();
+        for (const y of innerElements(b, x.start - x.at)){
+          if (y.id === '83') found = found || b[y.end - 1] === (sound ? 2 : 1);
+          else if (y.id === '4461' || y.id === 'BF'){ b.fill(0, y.at, y.end); b.set(voidHead(y.end - y.at), y.at); }    // date, checksum
+          else if (['EC','7BA9','4D80','5741','7384','3C83AB','3E83BB','536E'].includes(y.id)) b.fill(0, y.start, y.end); // names
+        }
+        patches.push({ at: x.at, data: b });
+      }
+    }
+    if (!found) throw new Error(NOT_VIDEO);
+    return patched(blob, kind, patches);
+  }
+
+  // Chunks of an AVI file in order; the outer RIFF is followed by its contents, and so are
+  // the lists named in `open`
+  async function* riffItems(read, size, open){
+    for (let at = 0; at + 8 <= size;){
+      const b = await read(at, 12), group = ['RIFF','LIST'].includes(ascii(b, 0, 4));
+      const length = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(4, true);
+      const x = { type: ascii(b, 0, 4) + (group ? ':' + ascii(b, 8, 4) : ''), at, start: at + (group ? 12 : 8), end: Math.min(size, at + 8 + length) };
+      yield x;
+      at = x.type.startsWith('RIFF') || open.includes(x.type) ? x.start : at + 8 + length + (length & 1);
+    }
+  }
+  async function openAvi(blob, kind){
+    const read = reader(blob), patches = [];
+    let video = false;
+    for await (const x of riffItems(read, blob.size, ['LIST:hdrl','LIST:strl'])){
+      const start = x.type === 'strh' || x.type === 'strd' ? ascii(await read(x.start, Math.min(64, x.end - x.start)), 0, 64) : '';
+      if (x.type === 'strh') video = video || start.startsWith('vids');
+      else if (['LIST:INFO','LIST:ncdt','IDIT','_PMX','JUNK','strn'].includes(x.type) || /AVIF|Exif|FUJI|CASI|NIKON|Canon/i.test(start)){
+        patches.push({ at: x.at, data: toAscii('JUNK') }, { at: x.at + 8, size: x.end - x.at - 8 });
+      }
+    }
+    if (!video) throw new Error(NOT_VIDEO);
+    return patched(blob, kind, patches);
+  }
+
+// --- Encrypted video: a real video of pure noise in the same format as the original ---
+  // Every picture consists of blocks of 16x16 pixels that carry a fixed number of encrypted bytes:
+  //   MP4, MOV, MKV  H.264 with uncompressed blocks (I_PCM), 384 bytes
+  //   WebM           VP8, the encrypted bytes are the compressed picture data itself, 288 bytes
+  //   AVI            uncompressed RGB, 768 bytes
+  const VIDEO = {
+    mp4: { type: 'video/mp4', block: 384 }, mov: { type: 'video/quicktime', block: 384 },
+    mkv: { type: 'video/x-matroska', block: 384 }, webm: { type: 'video/webm', block: 288 },
+    avi: { type: 'video/x-msvideo', block: 768 }
+  };
+  const FPS = 30;
+  function videoKind(b){
+    if (isVideo(b)) return isMov(b) ? 'mov' : 'mp4';
+    if (ascii(b, 0, 4) === '\x1A\x45\xDF\xA3') return ascii(b, 0, 128).includes('webm') ? 'webm' : 'mkv';
+    return ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'AVI ' ? 'avi' : '';
+  }
+
+  const toAscii = s => Uint8Array.from(s, ch => ch.charCodeAt(0));
+  const packBits = s => Uint8Array.from((s + '0'.repeat(-s.length & 7)).match(/.{8}/g), x => parseInt(x, 2));
+  const golomb = n => { const s = (n + 1).toString(2); return '0'.repeat(s.length - 1) + s; };
+  const u16be = (...list) => list.flatMap(n => [n >> 8 & 255, n & 255]);
+  const u32be = (...list) => list.flatMap(n => [n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255]);
+  const u16le = (...list) => list.flatMap(n => [n & 255, n >> 8 & 255]);
+  const u32le = (...list) => list.flatMap(n => [n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24]);
+  function join(parts){
+    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let p = 0;
+    for (const part of parts){ out.set(part, p); p += part.length; }
+    return out;
+  }
+
+  // H.264
+  const pictureHead = odd => packBits(golomb(0) + golomb(7) + golomb(0) + '0000' + golomb(odd) + '00' + golomb(0) + golomb(1) + golomb(25));
+  function packH264(data, odd){
+    const head = pictureHead(odd), blocks = data.length / 384, raw = new Uint8Array(head.length + data.length + 2 * (blocks - 1) + 1);
+    raw.set(head);
+    for (let i = 0, p = head.length; i < data.length; i += 384, p += 386){
+      if (i) raw[p - 2] = 13; // next uncompressed block
+      raw.set(data.subarray(i, i + 384), p);
+    }
+    raw[raw.length - 1] = 0x80;
+    // The bytes 00 00 00-03 must not occur in H.264: a 03 is put in between
+    const parts = [new Uint8Array([0, 0, 0, 0, 0x65])];
+    let from = 0;
+    for (let i = raw.indexOf(0) + 2; i > 1 && i < raw.length; i = raw.indexOf(0, i - 1) + 2) if (raw[i] <= 3 && raw[i-1] === 0 && i - from >= 2){
+      parts.push(raw.subarray(from, i), new Uint8Array([3]));
+      from = i;
+    }
+    parts.push(raw.subarray(from));
+    const out = join(parts);
+    out.set(u32be(out.length - 4));
+    return out;
+  }
+  function unpackH264(frame, odd){
+    const data = frame.subarray(5), head = pictureHead(odd), raw = new Uint8Array(data.length);
+    let from = 0, n = 0;
+    for (let i = data.indexOf(0) + 2; i > 1 && i < data.length; i = data.indexOf(0, i - 1) + 2) if (data[i] === 3 && data[i-1] === 0){ // takes the 03 out again
+      raw.set(data.subarray(from, i), n); n += i - from; from = ++i; i++;
+    }
+    raw.set(data.subarray(from), n); n += data.length - from;
+    const blocks = (n - head.length + 1) / 386;
+    if (frame[4] !== 0x65 || !Number.isInteger(blocks) || head.some((x, i) => raw[i] !== x)) return null;
+    const out = new Uint8Array(blocks * 384);
+    for (let i = 0, p = head.length; i < out.length; i += 384, p += 386) out.set(raw.subarray(p, p + 384), i);
+    return out;
+  }
+  function h264Setup(w, h){
+    const sps = [0x67, 66, 0xC0, 51, ...packBits(golomb(0) + golomb(0) + golomb(2) + golomb(1) + '0' + golomb(w - 1) + golomb(h - 1) + '11001')];
+    const pps = [0x68, ...packBits(golomb(0) + golomb(0) + '00' + golomb(0) + golomb(0) + golomb(0) + '000' + golomb(0) + golomb(0) + golomb(0) + '1001')];
+    return [1, 66, 0xC0, 51, 255, 225, ...u16be(sps.length), ...sps, 1, ...u16be(pps.length), ...pps];
+  }
+
+  // VP8: fixed beginning of every picture. It tells the decoder to turn all following
+  // (encrypted) bytes into strong noise; enough for 900 blocks
+  const VP8_HEAD = Uint8Array.from(atob('AAAUDMRIL+A/wH/Af4D+A/4D+A/4D//7yEB/Af4D/gP8B/Af8B/Af8B///gP4D+A/wH/Af4D+A/4D+A/4D///wH0F9BfwH/Af4D+A/4D+A/4D//9RXgP8B/gP+A/wH8B/wH8B/wH///Af4D/Af4D/gP8B/Af8B/Af8B///4D7CfAf4D/gP8B/Af8B/Af8B//+4jwH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/Af4D/Af8B/gP4D/gP4D/gP//9BfwH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/gP8B/gP+A/wH8B/wH8B/wH//+gvwH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH8B/gP+A/wH8B/wH8B/wH//+gv4D/Af4D/gP8B/Af8B/Af8B///4D/Af4D/Af8B/gP4D/gP4D/gP///Af4D/Af4D/gP8B/Af8B/Af8B///4D/Af4D/Af8B/gP4D/gP4D/gP///Af4D/Af4D/gP8B/Af8B/Af8B//9hPwH+A/wH/Af4D+A/4D+A/4D//8B/AfAfwH/Af4D+A/4D+A/4D//9RWwmwngP8B/gPwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D//7yHAf4D/Af8B/gP4D/gP4D/gP//3EeA/wH+A/4D/AfwH/AfwH/Af//+A/Af4D/Af8B/gP4D/gP4D/gP//8B/gP8B/gP+A/wH8B/wH8B/wH///gP8B/gP8B/wH+A/gP+A/gP+A///8B/Af4D/Af8B/gP4D/gP4D/gP//7CfAf4D/Af8B/gP4D/gP4D/gP///Af4D/Af4D/gP8B/Af8B/Af8B///4D+A/wH+A/4D/AfwH/AfwH/Af//8B/gP8B/gP+A/wH8B/wH8B/wH///gP8B/gP8B/wH+A/gP+A/gP+A///8B/gP8B/gP+A/wH8B/wH8B/wH///Af4D/Af4D/gP8B/Af8B/Af8B///4D/Af4D/Af8B/gP4D/gP4D/gP///Af4D+A/wH/Af4D+A/4D+A/4D///QX8B/gP8B/wH+A/gP+A/gP+A///8B/gP8B/gP+A/wH8B/wH8B/wH///gP8B/gP8B/wH+A/gP+A/gP+A///8B/gP8B/gP+A/wH8B/wH8B/wH///gP8B/gP8B/wH+A/gP+A/gP+A//91FQXsJ+A/4D/AfwH/AfwH/Af//qK4D6C/Af8B/gP4D/gP4D/gP//9BfAfIb0F/Af4D+A/4D+A/4D///wH8B/gP8B/wH+A/gP+A/gP+A///YT4D/Af4D/gP8B/Af8B/Af8B///oL6C+gvwH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D///wH+A/wH+A/4D/AfwH/AfwH/Af//+A/wH+A/wH/Af4D+A/4D+A/4D//hRcGTxptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExptExpUA='), ch => ch.charCodeAt(0));
+  const vp8Head = (w, h) => join([[16 | (VP8_HEAD.length & 7) << 5, VP8_HEAD.length >> 3, 0, 0x9D, 1, 0x2A, ...u16le(w * 16, h * 16)], VP8_HEAD]);
+
+  // MP4 and MOV
+  function box(type, ...parts){ return join([u32be(8 + parts.reduce((sum, part) => sum + part.length, 0)), toAscii(type), ...parts]); }
+  function mp4Head(sizes, w, h, mov, total){
+    const count = sizes.length, W = w * 16, H = h * 16, ms = Math.round(count / FPS * 1000);
+    const matrix = [65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824], table = (type, ...numbers) => box(type, u32be(0, ...numbers));
+    const picture = box('avc1', u32be(0), u16be(0, 1), u32be(0, 0, 0, 0), u16be(W, H), u32be(0x480000, 0x480000, 0), u16be(1),
+      new Uint8Array(32), u16be(24, 65535), box('avcC', h264Setup(w, h)));
+    const build = place => box('moov', table('mvhd', 0, 0, 1000, ms, 65536, 0x01000000, 0, 0, ...matrix, 0, 0, 0, 0, 0, 0, 2),
+      box('trak', box('tkhd', u32be(3, 0, 0, 1, 0, ms, 0, 0, 0, 0, ...matrix, W * 65536, H * 65536)),
+        box('mdia', table('mdhd', 0, 0, FPS, count, 0x55C40000), box('hdlr', u32be(0, 0), toAscii('vide'), u32be(0, 0, 0), [0]),
+          box('minf', box('vmhd', u32be(1, 0, 0)), box('dinf', box('dref', u32be(0, 1), box('url ', u32be(1)))),
+            box('stbl', box('stsd', u32be(0, 1), picture), table('stts', 1, count, 1), table('stsc', 1, 1, count, 1),
+              table('stsz', 0, count, ...sizes), table('stco', 1, place))))));
+    const ftyp = box('ftyp', toAscii(mov ? 'qt  ' : 'mp42'), u32be(0), toAscii(mov ? 'qt  ' : 'isommp42avc1'));
+    return [ftyp, build(ftyp.length + build(0).length + 8), new Uint8Array([...u32be(8 + total), ...toAscii('mdat')])];
+  }
+
+  // MKV and WebM
+  const hex = id => id.match(/../g).map(x => parseInt(x, 16));
+  const element = (id, ...parts) => join([hex(id), [1, 0, 0, 0], u32be(parts.reduce((sum, part) => sum + part.length, 0)), ...parts]);
+  function matroskaHead(count, w, h, webm, total){
+    const duration = new Uint8Array(8);
+    new DataView(duration.buffer).setFloat64(0, count / FPS * 1000);
+    const setup = webm ? [] : [element('63A2', h264Setup(w, h))];
+    const parts = [
+      element('1549A966', element('2AD7B1', u32be(1000000)), element('4489', duration), element('4D80', [0]), element('5741', [0])),
+      element('1654AE6B', element('AE', element('D7', [1]), element('73C5', [1]), element('83', [1]), element('9C', [0]),
+        element('86', toAscii(webm ? 'V_VP8' : 'V_MPEG4/ISO/AVC')), ...setup, element('E0', element('B0', u16be(w * 16)), element('BA', u16be(h * 16)))))
+    ];
+    const head = element('1A45DFA3', element('4286', [1]), element('42F7', [1]), element('42F2', [4]), element('42F3', [8]),
+      element('4282', toAscii(webm ? 'webm' : 'matroska')), element('4287', [4]), element('4285', [2]));
+    const length = parts.reduce((sum, x) => sum + x.length, total);
+    return [head, new Uint8Array([...hex('18538067'), 1, 0, 0, 0, ...u32be(length)]), ...parts];
+  }
+
+  // AVI
+  const aviIndex = sizes => riffChunk('idx1', ...sizes.map((size, i) => join([toAscii('00db'), u32le(16, 4 + i * (size + 8), size)])));
+  function aviHead(sizes, w, h, total){
+    const size = sizes[0], count = sizes.length, W = w * 16, H = h * 16;
+    const head = riffChunk('LIST', toAscii('hdrl'),
+      riffChunk('avih', u32le(Math.round(1e6 / FPS), size * FPS, 0, 16, count, 0, 1, size, W, H, 0, 0, 0, 0)),
+      riffChunk('LIST', toAscii('strl'),
+        riffChunk('strh', toAscii('vidsDIB '), u32le(0, 0, 0, 1, FPS, 0, count, size, 0xFFFFFFFF, 0), u16le(0, 0, W, H)),
+        riffChunk('strf', u32le(40, W, H), u16le(1, 24), u32le(0, size, 0, 0, 0, 0))));
+    return join([toAscii('RIFF'), u32le(4 + head.length + 12 + total + 8 + 16 * count), toAscii('AVI '), head, toAscii('LIST'), u32le(4 + total), toAscii('movi')]);
+  }
+
+  // Collects large results in blobs, which the browser can move out of its memory
+  function blobStore(){
+    const blobs = [];
+    let parts = [], waiting = 0;
+    return {
+      size: 0,
+      add(data){
+        parts.push(data); waiting += data.length; this.size += data.length;
+        if (waiting >= 2 * STEP){ blobs.push(new Blob(parts)); parts = []; waiting = 0; }
+      },
+      finish(before, after, type){ return new Blob([...before, ...blobs, ...parts, ...after], { type }); }
+    };
+  }
+
+  // Takes encrypted bytes and turns them into a noise video; w and h in blocks
+  function noiseVideo(kind, w, h){
+    const picture = new Uint8Array(w * h * VIDEO[kind].block), sizes = [], store = blobStore(), webm = kind === 'webm';
+    const head = webm ? vp8Head(w, h) : null;
+    let filled = 0;
+    const put = () => {
+      const i = sizes.length, data = kind === 'avi' ? picture : webm ? null : packH264(picture, i & 1);
+      sizes.push(webm ? head.length + picture.length : data.length);
+      store.add(kind === 'avi' ? join([toAscii('00db'), u32le(data.length), data]) : kind === 'mkv' || webm
+        ? element('1F43B675', element('E7', u32be(Math.round(i * 1000 / FPS))), element('A3', [0x81, 0, 0, 0x80], ...(webm ? [head, picture] : [data]))) : data);
+    };
+    return {
+      add(bytes){
+        for (let p = 0; p < bytes.length;){
+          const n = Math.min(picture.length - filled, bytes.length - p);
+          picture.set(bytes.subarray(p, p + n), filled);
+          filled += n; p += n;
+          if (filled === picture.length){ put(); filled = 0; }
+        }
+      },
+      finish(){
+        const type = VIDEO[kind].type;
+        if (kind === 'avi') return store.finish([aviHead(sizes, w, h, store.size)], [aviIndex(sizes)], type);
+        if (kind === 'mkv' || webm) return store.finish(matroskaHead(sizes.length, w, h, webm, store.size), [], type);
+        return store.finish(mp4Head(sizes, w, h, kind === 'mov', store.size), [], type);
+      }
+    };
+  }
+
+  // The encrypted bytes of a noise video, picture by picture
+  async function* noisePictures(blob, kind){
+    const read = reader(blob, STEP), bad = new UserError('Not an unaltered cipher video.');
+    let i = 0;
+    const check = data => { if (!data) throw bad; i++; return data; };
+    if (kind === 'avi'){
+      for await (const x of riffItems(read, blob.size, ['LIST:movi'])) if (x.type === '00db') yield check((await read(x.start, x.end - x.start)).slice());
+    } else if (kind === 'mkv' || kind === 'webm'){
+      for await (const x of matroskaItems(read, blob.size, true)) if (x.id === 'A3'){
+        const data = (await read(x.start + 4, x.end - x.start - 4)).slice();
+        yield check(kind === 'mkv' ? unpackH264(data, i & 1) : VP8_HEAD.every((y, k) => data[10 + k] === y) ? data.subarray(10 + VP8_HEAD.length) : null);
+      }
+    } else {
+      const main = (await topBoxes(read, blob.size)).find(x => x.type === 'moov');
+      const b = main ? (await read(main.at, main.end - main.at)).slice() : new Uint8Array(0), moov = readBoxes(b, 0, b.length)[0];
+      const trak = moov && readBoxes(b, moov.start, moov.end).find(x => x.type === 'trak' && inside(b, x, 'mdia', 'minf', 'vmhd'));
+      for (const [at, size] of trak ? samplesOf(b, trak) : []) yield check(unpackH264(await read(at, size), i & 1));
+    }
+    if (!i) throw bad;
+  }
+
+// --- Audio: comes back as WAV ---
+  // WAV and AIFF: the samples are copied as they are. All other formats: the file is encrypted
+  // like a JPEG, small as it is, and becomes a WAV with exactly the decoded samples afterwards.
+  const RATES = [96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+  function wavHead(format, size){
+    const parts = [riffChunk('fmt ', format)];
+    if (format[0] === 3) parts.push(riffChunk('fact', u32le(size / (format[12] | format[13] << 8)))); // floating point only
+    return join([toAscii('RIFF'), u32le(12 + parts.reduce((sum, x) => sum + x.length, 0) + size + (size & 1)), toAscii('WAVE'), ...parts, toAscii('data'), u32le(size)]);
+  }
+  function wavFormat(channels, rate, bits, float){
+    const frame = channels * Math.ceil(bits / 8);
+    return [...u16le(float ? 3 : 1, channels), ...u32le(rate, rate * frame), ...u16le(frame, bits, ...(float ? [0] : []))];
+  }
+  // File type of a cleaned audio file from its first bytes
+  function soundType(b){
+    const id = ascii(b, 0, 4), kind = videoKind(b);
+    return 'audio/' + (id === 'fLaC' ? 'flac' : id === 'OggS' ? 'ogg' : id === 'caff' ? 'x-caf' : kind === 'webm' || kind === 'mkv' ? 'webm' : kind ? 'mp4'
+      : id === 'RIFF' ? 'wav' : b[1] & 6 ? 'mpeg' : 'aac');
+  }
+  const wavFile = (head, blobs, size) => new Blob([head, ...blobs, new Uint8Array(size & 1)], { type: 'audio/wav' });
+
+  // Format and samples of a WAV file; `plain`: uncompressed
+  async function parseWav(blob){
+    const read = reader(blob, 65536), start = await read(0, 12);
+    if (!['RIFF','RF64','BW64'].includes(ascii(start, 0, 4)) || ascii(start, 8, 4) !== 'WAVE') return null;
+    let format = null, long = 0;
+    for (let at = 12; at + 8 <= blob.size;){
+      const b = await read(at, 8), type = ascii(b, 0, 4), length = new DataView(b.buffer, b.byteOffset).getUint32(4, true);
+      if (type === 'fmt ') format = (await read(at + 8, Math.min(length, 40))).slice();
+      else if (type === 'ds64'){ const d = (await read(at + 8, 16)).slice(); long = Number(new DataView(d.buffer).getBigUint64(8, true)); }
+      else if (type === 'data' && format){
+        const size = Math.min(blob.size - at - 8, length === 0xFFFFFFFF ? long || Infinity : length || Infinity), code = format[0] | format[1] << 8;
+        return { format, at: at + 8, size, plain: [1, 3].includes(code === 0xFFFE ? format[24] | format[25] << 8 : code) };
+      }
+      at += 8 + length + (length & 1);
+    }
+    return null;
+  }
+
+  async function aiffToWav(blob){
+    const read = reader(blob, 65536), compressed = ascii(await read(8, 4), 0, 4) === 'AIFC';
+    let format = null;
+    for (let at = 12; at + 8 <= blob.size;){
+      const b = await read(at, 34), v = new DataView(b.buffer, b.byteOffset, b.byteLength), type = ascii(b, 0, 4), length = v.getUint32(4);
+      if (type === 'COMM') format = { channels: v.getUint16(8), bits: v.getUint16(14), code: compressed ? ascii(b, 26, 4) : 'NONE',
+        rate: Math.round(v.getUint32(18) * 2 ** ((v.getUint16(16) & 0x7FFF) - 16414)) };
+      else if (type === 'SSND' && format){
+        const { channels, bits, code, rate } = format, width = Math.ceil(bits / 8), start = at + 16 + v.getUint32(8), store = blobStore();
+        if (!['NONE','twos','sowt','in24','in32','fl32','FL32','fl64','FL64','raw '].includes(code)) return null;
+        const size = Math.floor((Math.min(blob.size, at + 8 + length) - start) / (width * channels)) * width * channels;
+        for (let p = 0; p < size; p += 12582912){
+          const from = new Uint8Array(await blob.slice(start + p, start + Math.min(size, p + 12582912)).arrayBuffer());
+          if (width === 1 && code !== 'raw ') for (let i = 0; i < from.length; i++) from[i] ^= 128; // 8 bit is unsigned in WAV
+          if (width > 1 && code !== 'sowt') for (let i = 0; i < from.length; i += width) from.subarray(i, i + width).reverse();
+          store.add(from);
+        }
+        return wavFile(wavHead(wavFormat(channels, rate, bits, /^fl/i.test(code)), size), [store.finish([], [], '')], size);
+      }
+      at += 8 + length + (length & 1);
+    }
+    return null;
+  }
+
+  // Start and format of the first MP3 or AAC frame, confirmed by the frames after it
+  function firstFrame(b){
+    const frame = p => {
+      const x = b[p+1], y = b[p+2];
+      if (b[p] !== 0xFF || (x & 0xE0) !== 0xE0) return null;
+      if ((x & 0xF6) === 0xF0){ // AAC; low rates are normally doubled when decoded (HE-AAC)
+        const rate = RATES[y >> 2 & 15];
+        return rate && { kind: 'aac', channels: (y & 1) << 2 | b[p+3] >> 6, rate: rate > 24000 ? rate : rate * 2, size: (b[p+3] & 3) << 11 | b[p+4] << 3 | b[p+5] >> 5 };
+      }
+      const version = x >> 3 & 3, k = y >> 4, base = [44100, 48000, 32000][y >> 2 & 3];
+      if (version === 1 || (x >> 1 & 3) !== 1 || !k || k === 15 || !base) return null;
+      const kbits = (version === 3 ? [32,40,48,56,64,80,96,112,128,160,192,224,256,320] : [8,16,24,32,40,48,56,64,80,96,112,128,144,160])[k - 1];
+      const rate = base >> [2, 0, 1, 0][version];
+      return { kind: 'mp3', channels: b[p+3] >> 6 === 3 ? 1 : 2, rate, size: Math.floor((version === 3 ? 144000 : 72000) * kbits / rate) + (y >> 1 & 1) };
+    };
+    for (let p = 0; p + 6 < b.length; p++){
+      const x = frame(p);
+      let same = 0;
+      for (let q = p, y = x; y && y.size > 6 && y.kind === x.kind && y.rate === x.rate && same < 5; y = frame(q)){ q += y.size; same++; }
+      if (same === 5 || (same > 1 && p === 0)) return { ...x, at: p };
+    }
+    return null;
+  }
+
+  // Empties the comments of an Ogg file in place; null if it holds anything but one audio track
+  function cleanOgg(b){
+    const v = new DataView(b.buffer), sizes = p => b.subarray(p + 27, p + 27 + b[p + 26]), first = 27 + b[26];
+    const keep = ascii(b, first, 8) === 'OpusHead' ? 8 : ascii(b, first, 7) === '\x01vorbis' ? 7 : ascii(b, first, 5) === '\x7FFLAC' ? 4 : 0;
+    let p = sizes(0).reduce((sum, x) => sum + x, first);
+    if (!keep || b[p + 5] & 2) return null;
+    for (let at = 0, open = true; open && ascii(b, p, 4) === 'OggS';){
+      const start = p + 27 + b[p + 26], isFirst = !at;
+      let q = start;
+      for (const size of sizes(p)){
+        if (open){ b.fill(0, q + Math.min(size, Math.max(0, keep - at)), q + size); at += size; open = size === 255; }
+        q += size;
+      }
+      if (isFirst && keep === 7) b[start + 15] = 1; // Vorbis: end mark of the now empty list
+      v.setUint32(p + 22, 0);
+      let sum = 0; // checksum of the page
+      for (let i = p; i < q; i++){ sum ^= b[i] << 24; for (let k = 0; k < 8; k++) sum = sum << 1 ^ (sum < 0 ? 0x04C11DB7 : 0); }
+      v.setUint32(p + 22, sum, true);
+      p = q;
+    }
+    return b;
+  }
+
+  // Codec and format of the sound in an MP4/MOV file
+  async function mp4Sound(read, size){
+    const main = (await topBoxes(read, size)).find(x => x.type === 'moov');
+    const b = (await read(main.at, main.end - main.at)).slice(), v = new DataView(b.buffer), moov = readBoxes(b, 0, b.length)[0];
+    const trak = readBoxes(b, moov.start, moov.end).find(x => x.type === 'trak' && inside(b, x, 'mdia', 'minf', 'smhd'));
+    const mdhd = inside(b, trak, 'mdia', 'mdhd'), stsd = inside(b, trak, 'mdia', 'minf', 'stbl', 'stsd'), codec = ascii(b, stsd.start + 12, 4);
+    let rate = codec === 'Opus' ? 48000 : v.getUint32(mdhd.start + (b[mdhd.start] ? 20 : 12));
+    let p = stsd.start;
+    while (p < stsd.end && ascii(b, p, 4) !== 'esds') p++;
+    if (codec === 'mp4a' && p < stsd.end){ // decoder settings: HE-AAC has a second, higher rate
+      for (p += 8; p < stsd.end && b[p] !== 5;){ const tag = b[p++]; while (b[p++] & 128); p += tag === 3 ? 3 : tag === 4 ? 13 : stsd.end; }
+      if (b[p] === 5){
+        while (b[++p] & 128);
+        const bits = Array.from(b.subarray(p + 1, p + 1 + b[p]), x => x.toString(2).padStart(8, '0')).join('');
+        const at = n => RATES[parseInt(bits.slice(n, n + 4), 2)], type = parseInt(bits.slice(0, 5), 2), more = bits.indexOf('01010110111001011', 16);
+        rate = (type === 5 || type === 29 ? at(13) : more > 0 ? at(more + 17) : at(5)) || rate;
+      }
+    }
+    return { codec, rate, channels: v.getUint16(stsd.start + 32) };
+  }
+
+  // Sampling rate and number of channels
+  async function soundFormat(blob){
+    const read = reader(blob), b = (await read(0, 65536)).slice(), v = new DataView(b.buffer), id = ascii(b, 0, 4), kind = videoKind(b.subarray(0, 128));
+    const flac = p => ({ rate: v.getUint32(p) >>> 12, channels: (b[p + 2] >> 1 & 7) + 1 });
+    if (id === 'fLaC') return flac(18);
+    if (id === 'OggS'){
+      const p = 27 + b[26];
+      return b[p] === 127 ? flac(p + 27) : b[p] === 1 ? { rate: v.getUint32(p + 12, true), channels: b[p + 11] } : { rate: 48000, channels: b[p + 9] };
+    }
+    if (id === 'caff') return { rate: v.getFloat64(20), channels: v.getUint32(44) };
+    if (kind === 'webm' || kind === 'mkv'){
+      for await (const x of matroskaItems(read, blob.size, false)) if (x.id === '1654AE6B'){
+        const all = (await read(x.start, x.end - x.start)).slice(), tracks = innerElements(all, 0), part = y => all.subarray(y.start, y.end);
+        const sound = part(tracks.find(y => y.id === 'E1')), items = innerElements(sound, 0), channels = items.find(y => y.id === '9F');
+        const rates = items.filter(y => y.id === 'B5' || y.id === '78B5').map(y => {
+          const w = new DataView(sound.buffer, sound.byteOffset + y.start);
+          return y.end - y.start === 8 ? w.getFloat64(0) : w.getFloat32(0);
+        });
+        const opus = tracks.some(y => y.id === '86' && ascii(part(y), 0, 6) === 'A_OPUS');
+        return { rate: opus ? 48000 : Math.max(...rates), channels: channels ? sound[channels.end - 1] : 1 };
+      }
+    }
+    if (kind) return mp4Sound(read, blob.size);
+    const wav = await parseWav(blob);
+    return wav ? { rate: new DataView(wav.format.buffer).getUint32(4, true), channels: wav.format[2] } : firstFrame(b);
+  }
+
+  // Length in seconds; fails if this browser cannot play the sound (then it cannot convert it either)
+  const soundLength = blob => new Promise((resolve, reject) => {
+    const sound = new Audio(), url = URL.createObjectURL(blob);
+    const end = (done, value) => { URL.revokeObjectURL(url); done(value); };
+    sound.onloadedmetadata = () => end(resolve, sound.duration);
+    sound.onerror = () => end(reject, new Error('Unknown audio format.'));
+    setTimeout(resolve, 5000, NaN); // no answer (some phones only load on tap): try it
+    sound.preload = 'metadata';
+    sound.src = url;
+  });
+
+  // Decodes at the original sampling rate, so nothing is resampled. 16 and 24 bit sound (FLAC,
+  // ALAC) keeps its exact numbers, MP3 and the like keep all decoded decimals (32 bit)
+  async function toWav(blob, progress = () => {}){
+    const type = soundType(new Uint8Array(await blob.slice(0, 128).arrayBuffer()));
+    const length = await soundLength(blob.slice(0, blob.size, type)), format = await soundFormat(blob), rate = format.rate;
+    if (length * rate * format.channels * 4 > MAX_SOUND) throw new Error('Too long.');
+    progress(.1, .7, blob.size / 6000);
+    const sound = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await blob.arrayBuffer());
+    // Damaged files are sometimes only decoded up to the damage (length of plain AAC and MP3: a guess)
+    const missing = length - sound.duration;
+    if (type === 'audio/aac' ? missing > length / 4 : type !== 'audio/mpeg' && missing > 1) throw new Error('Incomplete sound.');
+    const channels = sound.numberOfChannels, tracks = Array.from({ length: channels }, (_, i) => sound.getChannelData(i));
+    // Browsers divide 16 bit numbers by 32768, some by 32767 above zero: find out which
+    const exact = (full, above) => tracks.every(t => {
+      for (let i = 0; i < t.length; i++){
+        const x = t[i] * (t[i] > 0 ? above : full), n = Math.round(x);
+        if (Math.abs(x - n) > (above === full ? 0 : .004) || n >= full) return false;
+      }
+      return true;
+    });
+    const [bits, above] = [[16, 32768], [16, 32767], [24, 8388608]].find(([n, max]) => exact(2 ** (n - 1), max)) || [32, 0];
+    const width = bits / 8, full = 2 ** (bits - 1), store = blobStore();
+    for (let from = 0; from < sound.length; from += 1048576){
+      const n = Math.min(1048576, sound.length - from), out = new Uint8Array(n * channels * width);
+      const samples = bits === 32 ? new Float32Array(out.buffer) : bits === 16 ? new Int16Array(out.buffer) : null;
+      tracks.forEach((t, c) => {
+        for (let i = 0, p = c; i < n; i++, p += channels){
+          const x = t[from + i];
+          if (bits === 32){ samples[p] = x; continue; }
+          const y = Math.round(x * (x > 0 ? above : full));
+          if (samples) samples[p] = y; else { out[3 * p] = y; out[3 * p + 1] = y >> 8; out[3 * p + 2] = y >> 16; }
+        }
+      });
+      store.add(out);
+      progress(.7 + .3 * (from + n) / sound.length);
+      await wait(0);
+    }
+    return wavFile(wavHead(wavFormat(channels, rate, bits, bits === 32), store.size), [store.finish([], [], '')], store.size);
+  }
+
+  // The source to encrypt, null if the file is not audio. `kind`: it is inside an MP4 or Matroska file
+  async function openAudio(file, kind){
+    const ready = blob => ({ ...patched(blob, 'wav', []), preview: blob, wav: blob });
+    const wav = kind ? null : await parseWav(file);
+    if (wav && wav.plain){
+      return { ...ready(wavFile(wavHead(wav.format, wav.size), [file.slice(wav.at, wav.at + wav.size)], wav.size)), preview: file.slice(0, file.size, 'audio/wav') };
+    }
+    let from = 0, end = file.size;
+    const load = async (at, size) => new Uint8Array(await file.slice(at, at + size).arrayBuffer());
+    let start = await load(0, 65536);
+    while (ascii(start, 0, 3) === 'ID3'){ // tags in front of the sound
+      from += 10 + (start[6] << 21 | start[7] << 14 | start[8] << 7 | start[9]);
+      start = await load(from, 65536);
+    }
+    const id = ascii(start, 0, 4);
+    if (id === 'FORM'){
+      const blob = await aiffToWav(file);
+      return blob && ready(blob);
+    }
+    // Only some browsers can read these two: they are converted right away, like HEIC
+    const convert = id === 'caff' || ((kind === 'mp4' || kind === 'mov') && (await mp4Sound(reader(file), file.size)).codec === 'alac');
+    let blob = file, source = null;
+    if (kind){
+      source = { ...await (kind === 'mkv' || kind === 'webm' ? openMatroska : openMp4)(file, 'sound', true), kind: 'wav' };
+    } else if (id === 'fLaC'){
+      let p = 4, last = false;
+      while (!last){ // only the first block (format) is needed
+        const b = await load(from + p, 4);
+        if (b.length < 4) return null;
+        last = b[0] > 127; p += 4 + (b[1] << 16 | b[2] << 8 | b[3]);
+      }
+      blob = new Blob([toAscii('fLaC'), new Uint8Array([128, 0, 0, 34]), start.slice(8, 42), file.slice(from + p)]);
+    } else if (id === 'OggS'){
+      const clean = cleanOgg(await load(0, 33554432)); // the comments are at the start
+      if (!clean) return null;
+      blob = new Blob([clean, file.slice(clean.length)]);
+    } else if (!wav && !convert){
+      const frame = firstFrame(start);
+      if (!frame) return null;
+      const tail = await load(Math.max(from, end - 160), 160), tagged = ascii(tail, tail.length - 128, 3) === 'TAG'; // tags behind the sound
+      const foot = tail.length - (tagged ? 160 : 32);
+      if (tagged) end -= 128;
+      if (ascii(tail, foot, 8) === 'APETAGEX') end -= new DataView(tail.buffer).getUint32(foot + 12, true) + (tail[foot + 23] & 128 ? 32 : 0);
+      blob = file.slice(from + frame.at, end);
+    }
+    if (convert) return ready(await toWav(file));
+    const type = soundType(new Uint8Array(await blob.slice(0, 128).arrayBuffer()));
+    await soundLength(blob.slice(0, blob.size, type));
+    return { ...(source || patched(blob, 'wav', [])), preview: file.slice(0, file.size, type) };
+  }
+
+  // Videos and audio as a source to encrypt, null for everything else
+  async function openMedia(file){
+    const start = new Uint8Array(await file.slice(0, 128).arrayBuffer()), kind = videoKind(start);
+    if (isImage(start)) return null;
+    try { if (kind) return await openVideo(file, kind); }
+    catch (err){ if (err.message !== NOT_VIDEO || kind === 'avi') throw err; }
+    return openAudio(file, kind);
+  }
+
+  // Takes encrypted bytes and turns them into a noise WAV
+  function noiseSound(total){
+    const store = blobStore();
+    return { add(bytes){ store.add(bytes); }, finish(){ return wavFile(wavHead(wavFormat(2, 44100, 16, false), total), [store.finish([], [], '')], total); } };
+  }
+  // The encrypted bytes of a noise WAV (16 bit stereo, 44.1 kHz; every sample carries two of them)
+  async function* noiseSamples(blob){
+    const wav = await parseWav(blob);
+    for (let p = 0; wav && p < wav.size; p += STEP) yield new Uint8Array(await blob.slice(wav.at + p, wav.at + Math.min(wav.size, p + STEP)).arrayBuffer());
+  }
+
+// --- WAV: takes up about half the space inside the encrypted file, without loss ---
+  // Every sample is guessed from the ones before it (straight line, curve …). Only the small
+  // differences are written, with as few bits as they need. Returns null if that saves nothing
+  function packSound(bytes, channels, width){
+    const frames = bytes.length / (channels * width), out = new Uint8Array(bytes.length + 64), tracks = [];
+    if (!Number.isInteger(frames) || frames < 16) return null;
+    let at = 0, acc = 0, count = 0, mode = 0;
+    const put = (value, bits) => { // at most 24 bits
+      acc |= value << count; count += bits;
+      while (count > 7){ out[at++] = acc; acc >>>= 8; count -= 8; }
+    };
+    for (let c = 0; c < channels; c++){
+      const t = new Int32Array(frames);
+      for (let i = 0, p = c * width; i < frames; i++, p += channels * width){
+        t[i] = width === 2 ? (bytes[p] | bytes[p+1] << 8) << 16 >> 16 : (bytes[p] << 8 | bytes[p+1] << 16 | bytes[p+2] << 24) >> 8;
+      }
+      tracks.push(t);
+    }
+    if (channels === 2){ // left and right are often alike: one of them is replaced by the difference
+      const [left, right] = tracks, side = left.map((x, i) => x - right[i]);
+      const rough = t => { let sum = 0; for (let i = 2; i < frames; i += 3) sum += Math.abs(t[i] - 2 * t[i-1] + t[i-2]); return sum; };
+      const l = rough(left), r = rough(right), s = rough(side);
+      if (s < Math.max(l, r)){ mode = l < r ? 1 : 2; tracks[mode === 1 ? 1 : 0] = side; }
+    }
+    put(mode, 2);
+    for (const t of tracks){
+      let all = 0;
+      for (let i = 0; i < frames; i++) all |= t[i];
+      const empty = all ? 31 - Math.clz32(all & -all) : 0; // lowest bits that are never used
+      if (empty) for (let i = 0; i < frames; i++) t[i] >>= empty;
+      const sums = [0, 0, 0, 0, 0];
+      for (let i = 4; i < frames; i += 2){
+        const a = t[i], b = t[i-1], c = t[i-2], d = t[i-3], e = t[i-4];
+        sums[0] += Math.abs(a); sums[1] += Math.abs(a - b); sums[2] += Math.abs(a - 2*b + c);
+        sums[3] += Math.abs(a - 3*b + 3*c - d); sums[4] += Math.abs(a - 4*b + 6*c - 4*d + e);
+      }
+      const order = sums.indexOf(Math.min(...sums)), rest = new Uint32Array(frames);
+      put(empty, 5); put(order, 3);
+      for (let i = 0; i < frames; i++){
+        const o = i < order ? i : order, b = t[i-1], c = t[i-2], d = t[i-3];
+        const x = t[i] - (o === 0 ? 0 : o === 1 ? b : o === 2 ? 2*b - c : o === 3 ? 3*b - 3*c + d : 4*b - 6*c + 4*d - t[i-4]);
+        rest[i] = x << 1 ^ x >> 31;
+      }
+      for (let i = 0; i < frames; i += 256){
+        const end = Math.min(frames, i + 256);
+        let sum = 0;
+        for (let j = i; j < end; j++) sum += rest[j];
+        const k = 31 - Math.clz32(sum / (end - i) * .7 + 1); // usual size of a difference in bits
+        put(k, 5);
+        for (let j = i; j < end; j++){
+          const x = rest[j], q = x >>> k;
+          if (q > 19){ put(0xFFFFF, 20); put(x & 65535, 16); put(x >>> 16, 16); } // rare: written out
+          else {
+            put((1 << q) - 1, q + 1);
+            if (k > 16){ put(x & 65535, 16); put(x >>> 16 & (1 << k - 16) - 1, k - 16); } else put(x & (1 << k) - 1, k);
+          }
+          if (at >= bytes.length) return null;
+        }
+      }
+    }
+    put(0, 7);
+    return at < bytes.length ? out.slice(0, at) : null;
+  }
+  function unpackSound(data, channels, width, size){
+    const frames = size / (channels * width), out = new Uint8Array(size), tracks = [];
+    let at = 0, acc = 0, count = 0;
+    const get = bits => { // at most 24 bits
+      while (count < bits){ acc |= data[at++] << count; count += 8; }
+      const value = acc & (1 << bits) - 1;
+      acc >>>= bits; count -= bits;
+      return value;
+    };
+    const mode = get(2);
+    for (let n = 0; n < channels; n++){
+      const t = new Int32Array(frames), empty = get(5), order = get(3);
+      for (let i = 0, k = 0; i < frames; i++){
+        if (!(i & 255)) k = get(5);
+        let q = 0, x;
+        while (q < 20 && get(1)) q++;
+        if (q === 20){ x = get(16); x |= get(16) << 16; }
+        else { x = q << k; if (k > 16){ x |= get(16); x |= get(k - 16) << 16; } else x |= get(k); }
+        const o = i < order ? i : order, b = t[i-1], c = t[i-2], d = t[i-3];
+        t[i] = (x >>> 1 ^ -(x & 1)) + (o === 0 ? 0 : o === 1 ? b : o === 2 ? 2*b - c : o === 3 ? 3*b - 3*c + d : 4*b - 6*c + 4*d - t[i-4]);
+      }
+      if (empty) for (let i = 0; i < frames; i++) t[i] <<= empty;
+      tracks.push(t);
+    }
+    const [x, y] = tracks;
+    if (mode === 1) for (let i = 0; i < frames; i++) y[i] = x[i] - y[i];
+    if (mode === 2) for (let i = 0; i < frames; i++) x[i] += y[i];
+    tracks.forEach((t, c) => {
+      for (let i = 0, p = c * width; i < frames; i++, p += channels * width){
+        out[p] = t[i]; out[p+1] = t[i] >> 8;
+        if (width === 3) out[p+2] = t[i] >> 16;
+      }
+    });
+    return out;
+  }
+
+  const SOUND = 'SND1'; // mark, length of the format, format, size of the samples, then pieces with their length
+  const pieceSize = format => 65536 * (format[12] | format[13] << 8);
+  async function packWav(blob, progress){
+    const { format, at, size } = await parseWav(blob), code = format[0] === 0xFE ? format[24] : format[0];
+    const channels = format[2] | format[3] << 8, width = (format[14] | format[15] << 8) / 8;
+    if (code !== 1 || (width !== 2 && width !== 3) || channels > 8 || format[12] !== channels * width || size < 50000) return null;
+    const read = reader(blob, STEP), store = blobStore(), step = pieceSize(format), jobs = [];
+    const pool = crew(size > 1000000 ? cores() : 0, packSound);
+    const finishPiece = async () => {
+      const { piece, job } = jobs.shift(), data = await job || piece;
+      store.add(join([u32le(data.length), data]));
+    };
+    store.add(join([toAscii(SOUND), [format.length], format, u32le(size)]));
+    try {
+      for (let p = 0; p < size; p += step){
+        const piece = (await read(at + p, Math.min(step, size - p))).slice();
+        jobs.push({ piece, job: pool.run(piece, channels, width) });
+        if (jobs.length > 2 * cores()) await finishPiece();
+        if (p > 20 * step && store.size > .95 * (p - jobs.length * step)) return null; // noise: not worth it
+        progress(p / size);
+      }
+      while (jobs.length) await finishPiece();
+    } finally { pool.close(); }
+    return store.size < size ? store.finish([], [], '') : null;
+  }
+  async function unpackWav(blob, progress){
+    const read = reader(blob, STEP), length = (await read(4, 1))[0], format = (await read(5, length)).slice();
+    const size = new DataView((await read(5 + length, 4)).slice().buffer).getUint32(0, true), step = pieceSize(format), jobs = [];
+    const store = blobStore(), pool = crew(size > 1000000 ? cores() : 0, unpackSound);
+    try {
+      for (let p = 0, at = 9 + length; p < size; p += step){
+        const whole = Math.min(step, size - p), n = new DataView((await read(at, 4)).slice().buffer).getUint32(0, true), data = (await read(at + 4, n)).slice();
+        jobs.push(n === whole ? data : pool.run(data, format[2], (format[14] | format[15] << 8) / 8, whole));
+        if (jobs.length > 2 * cores()) store.add(await jobs.shift());
+        progress(p / size);
+        at += 4 + n;
+      }
+      while (jobs.length) store.add(await jobs.shift());
+    } finally { pool.close(); }
+    return wavFile(wavHead(format, size), [store.finish([], [], '')], size);
+  }
+
+// --- Metadata removal (colour profile and orientation are kept) ---
+  async function isWhole(png){
+    let first = '', last = '';
+    for await (const x of pngChunks(reader(png, 65536), png.size)){ first = first || x.type; last = x.type; }
+    return first === 'IHDR' && last === 'IEND';
+  }
+  // Static PNG: only the parts that matter are copied, no pixel is touched. Animated: null
+  async function cleanPng(blob){
+    const keep = ['IHDR','PLTE','IDAT','IEND','tRNS','iCCP','sRGB','gAMA','cHRM'], ranges = [[0, 8]];
+    let frames = 0;
+    for await (const x of pngChunks(reader(blob, 65536), blob.size)){
+      const last = ranges[ranges.length - 1];
+      if (x.type === 'fcTL') frames++;
+      if (keep.includes(x.type)){ if (last[1] === x.at) last[1] = x.next; else ranges.push([x.at, x.next]); }
+    }
+    return frames > 1 ? null : new Blob(ranges.map(([from, to]) => blob.slice(from, to)), { type: 'image/png' });
+  }
+
+  function readOrientation(t){
+    try {
+      const v = new DataView(t.buffer, t.byteOffset, t.byteLength), le = t[0] === 0x49;
+      let p = v.getUint32(4, le);
+      for (let n = v.getUint16(p, le); n > 0; n--, p += 12){
+        if (v.getUint16(p + 2, le) === 0x0112) return v.getUint16(p + 10, le);
+      }
+    } catch (_e){ /* damaged EXIF: ignore */ }
+    return 1;
+  }
+
+  function cleanJpeg(b){
+    const parts = [b.subarray(0, 2)];
+    let p = 2, orientation = 1;
+    while (p + 4 <= b.length && b[p] === 0xFF && b[p+1] !== 0xDA){
+      const m = b[p+1], end = p + 2 + (b[p+2] << 8 | b[p+3]);
+      if (m === 0xE1 && ascii(b, p + 4, 4) === 'Exif') orientation = readOrientation(b.subarray(p + 10, end));
+      const isMeta = m === 0xFE || (m >= 0xE1 && m <= 0xEF && m !== 0xEE &&
+        !(m === 0xE2 && ascii(b, p + 4, 11) === 'ICC_PROFILE'));
+      if (!isMeta) parts.push(b.subarray(p, end));
+      p = end;
+    }
+    // Cut after the end-of-image marker: drops appended previews, depth maps, videos
+    let e = p;
+    while (e + 1 < b.length && !(b[e] === 0xFF && b[e+1] === 0xD9)) e++;
+    parts.push(b.subarray(p, e + 2));
+    if (orientation > 1 && orientation <= 8){
+      parts.splice(1, 0, new Uint8Array([0xFF,0xE1,0,34, 69,120,105,102,0,0, 77,77,0,42,0,0,0,8,
+        0,1, 1,18,0,3,0,0,0,1,0,orientation,0,0, 0,0,0,0]));
+    }
+    return new Blob(parts, { type: 'image/jpeg' });
+  }
+
+  // Animated WebP: only metadata is removed, all frames stay bit for bit. Others become a PNG
+  async function cleanWebp(blob){
+    const read = reader(blob, 65536), parts = [];
+    let frames = 0, length = 4;
+    for await (const x of riffItems(read, blob.size, [])) if (['VP8X','ICCP','ANIM','ANMF','ALPH','VP8 ','VP8L'].includes(x.type)){
+      const end = Math.min(blob.size, x.end + (x.end - x.start & 1));
+      let part = blob.slice(x.at, end);
+      if (x.type === 'VP8X'){
+        part = (await read(x.at, end - x.at)).slice();
+        part[8] &= ~0x0C; // no EXIF, no XMP
+      }
+      if (x.type === 'ANMF') frames++;
+      parts.push(part);
+      length += end - x.at;
+    }
+    return frames > 1 ? new Blob([toAscii('RIFF'), new Uint8Array(u32le(length)), toAscii('WEBP'), ...parts], { type: 'image/webp' }) : toPng(blob.slice());
+  }
+
+  // Redraws an image as PNG, which carries no metadata
+  async function toPng(blob){
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width; canvas.height = bmp.height;
+    // Photos with the larger Display P3 colour range (iPhone etc.) keep it
+    const start = new TextDecoder('latin1').decode(await blob.slice(0, 1048576).arrayBuffer());
+    const colorSpace = start.replace(/\0/g, '').includes('Display P3') ? 'display-p3' : 'srgb';
+    canvas.getContext('2d', { colorSpace }).drawImage(bmp, 0, 0);
+    bmp.close();
+    const out = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!out) throw new Error('Image too large.');
+    return out;
+  }
+
+  async function cleanImage(blob, progress){
+    const start = new Uint8Array(await blob.slice(0, 32).arrayBuffer()), jpeg = start[0] === 0xFF && start[1] === 0xD8;
+    if (isWebp(start)) return cleanWebp(blob);
+    const png = isPng(start) && await cleanPng(blob);
+    if (png) return png;
+    if (!isPng(start) && !isGif(start) && !jpeg) return toPng(blob.slice());
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (jpeg) return cleanJpeg(bytes);
+    if (isGif(start)){
+      const gif = parseGif(bytes);
+      return gif.frames.length > 1 ? toAnimatedWebp(gif, gifPictures(bytes, gif), progress) : toPng(blob.slice());
+    }
+    const apng = parsePng(bytes);
+    if (apng.iCCP && apng.type & 2){
+      apng.icc = await pipe(new Blob([apng.iCCP.subarray(apng.iCCP.indexOf(0) + 2)]), new DecompressionStream('deflate'));
+    }
+    return toAnimatedWebp(apng, pngPictures(apng), progress);
+  }
+
+// --- Encrypted file: works in blocks of 4 MB, so large files never have to fit into memory ---
+  // Head: salt (16 bytes), start of the IVs (7). Then the blocks, each with its own tag. The IV
+  // of a block contains its number and whether it is the last one: swapped, missing or cut off
+  // blocks are noticed like any other change.
+  const FORMAT = Object.freeze({ head: 23, block: 4194304, tag: 16, jobs: 4 });
+  const blockSettings = (head, number, last) => {
+    const iv = new Uint8Array(12);
+    iv.set(head.subarray(16));
+    new DataView(iv.buffer).setUint32(7, number);
+    iv[11] = last ? 1 : 0;
+    return { name: 'AES-GCM', iv, additionalData: head, tagLength: 8 * FORMAT.tag };
+  };
+
+  // Shape of the noise for a source
+  function plan({ kind, size, animated }, ratio = 1){
+    // A video becomes a noise video (w, h: blocks of 16 pixels), an animation an animated
+    // noise WebP, audio a noise WAV, all others a noise PNG (3 bytes per pixel)
+    const video = VIDEO[kind], sound = kind === 'wav', length = 4 + size, unit = video ? video.block : 3;
+    const needed = FORMAT.head + length + FORMAT.tag * (Math.ceil(length / FORMAT.block) + 2);
+    const least = video ? 45 : animated ? 12 : 1, most = animated ? 100 : video ? Infinity : 1;
+    const pictures = Math.min(most, Math.max(least, Math.ceil(length / (video ? 207360 : 450000))));
+    const area = Math.max(video ? 64 : 1, Math.ceil(needed / (unit * pictures)));
+    const w = Math.max(1, Math.round(Math.sqrt(area * ratio))), h = Math.ceil(area / w);
+    const frames = Math.max(least, Math.ceil(needed / (w * h * unit))); // rounding may have saved some
+    const total = sound ? 17640 * Math.max(10, Math.ceil(needed / 17640)) : w * h * unit * frames; // 17640: 0.1 seconds
+    return {
+      total,
+      sink: () => video ? noiseVideo(kind, w, h) : sound ? noiseSound(total) : animated ? noiseWebp(w, h) : noisePng(w, h)
+    };
+  }
+  // Large results are kept on the disk by the browser. Was there enough room?
+  async function stored(blob){
+    try { await blob.slice(-1).arrayBuffer(); } catch (_e){ throw new FileError(NO_MEMORY); }
+    return blob;
+  }
+
+  async function encryptImage(file, password, progress = () => {}){
+    const head = crypto.getRandomValues(new Uint8Array(FORMAT.head)), { salt, key: keys } = takeKey(password);
+    head.set(salt);
+    keys.catch(() => {});
+    // Metadata is removed and images are converted here, before anything is encrypted
+    let source = await openMedia(file), converted = 0;
+    if (!source){
+      const clean = await cleanImage(file, part => progress(converted = .9 * part));
+      source = { ...patched(clean, '', []), animated: clean.type === 'image/webp' };
+    } else if (source.wav){
+      const packed = await packWav(source.wav, part => progress(converted = .7 * part));
+      if (packed) source = patched(await stored(packed), 'wav', []);
+    }
+    if (source.size > MAX_BYTES) throw new FileError(TOO_LARGE);
+    const { key, raw } = await keys;
+    // Shape between 1:3 and 3:1, derived from the key
+    const seed = new Uint8Array(await crypto.subtle.digest('SHA-256',
+      new Uint8Array([...raw, ...new TextEncoder().encode('shape')])));
+    const noise = plan(source, 3 ** (2 * ((seed[0] << 8 | seed[1]) / 65535) - 1)), sink = noise.sink();
+
+    // Length and padding are encrypted too; the noise is filled exactly
+    const room = noise.total - FORMAT.head, full = FORMAT.block + FORMAT.tag, jobs = [];
+    const count = Math.floor(room / full) + (room % full > FORMAT.tag ? 1 : 0);
+    let written = 0;
+    const add = data => { sink.add(data); written += data.length; };
+    add(head);
+    for (let n = 0, done = 0; done < count; done++){
+      for (; n < count && n < done + FORMAT.jobs; n++){ // several blocks at the same time
+        const plain = new Uint8Array(Math.min(FORMAT.block, room - n * full - FORMAT.tag)), at = n * FORMAT.block - 4;
+        if (n === 0) plain.set(u32be(source.size));
+        const from = Math.max(0, at);
+        if (from < source.size) plain.set(await source.read(from, Math.min(source.size - from, plain.length + at - from)), from - at);
+        jobs.push(crypto.subtle.encrypt(blockSettings(head, n, n === count - 1), key, plain));
+      }
+      add(new Uint8Array(await jobs.shift()));
+      progress(converted + (1 - converted) * (done + 1) / count);
+    }
+    add(crypto.getRandomValues(new Uint8Array(noise.total - written))); // at most 16 bytes
+    return stored(sink.finish());
+  }
+
+  const isWave = b => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WAVE';
+  const noiseOf = (blob, first) => videoKind(first) ? noisePictures(blob, videoKind(first)) : isWave(first) ? noiseSamples(blob)
+    : isWebp(first) ? noiseFrames(blob) : noisePixels(blob);
+  // The salt of an encrypted file, from its beginning. Only pictures of very large animations need more than that
+  async function saltOf(blob){
+    const first = new Uint8Array(await blob.slice(0, 128).arrayBuffer());
+    for (const part of [blob.slice(0, 6000000), blob]){
+      try { for await (const bytes of noiseOf(part, first)) return bytes.slice(0, CONFIG.SALT_BYTES); } catch (_e){ /* cut off: all of it */ }
+    }
+    return new Uint8Array(0);
+  }
+  async function decryptImage(blob, password, progress = () => {}){
+    const first = new Uint8Array(await blob.slice(0, 128).arrayBuffer()), sound = isWave(first), parts = noiseOf(blob, first);
+
+    const queue = [], jobs = [], store = blobStore(), full = FORMAT.block + FORMAT.tag;
+    let waiting = 0, head = null, key = null, number = 0, left = 0, start = null, done = 0, share = 1;
+    const take = n => {
+      const out = new Uint8Array(n);
+      for (let p = 0; p < n;){
+        const part = queue[0], size = Math.min(part.length, n - p);
+        out.set(part.subarray(0, size), p); p += size;
+        if (size === part.length) queue.shift(); else queue[0] = part.subarray(size);
+      }
+      waiting -= n;
+      return out;
+    };
+    const openBlock = (size, last) => {
+      const job = crypto.subtle.decrypt(blockSettings(head, number++, last), key, take(size));
+      job.catch(() => {}); // reported by finishBlock
+      jobs.push(job);
+    };
+    const finishBlock = async () => {
+      let plain = new Uint8Array(await jobs.shift());
+      done += plain.length;
+      if (!start){
+        left = new DataView(plain.buffer).getUint32(0);
+        plain = plain.subarray(4);
+        start = plain.slice(0, 128);
+        if (sound && ascii(start, 0, 4) !== 'RIFF') share = ascii(start, 0, 4) === SOUND ? .3 : .1; // the rest: converting to WAV
+      }
+      plain = plain.subarray(0, left); left -= plain.length;
+      if (plain.length) store.add(plain);
+      progress(share * Math.min(1, done / blob.size));
+    };
+    for await (const part of parts){
+      queue.push(part); waiting += part.length;
+      if (!head && waiting >= FORMAT.head){
+        head = take(FORMAT.head);
+        key = (await takeKey(password, head.slice(0, 16)).key).key;
+      }
+      while (head && waiting > full + FORMAT.tag){
+        openBlock(full, false);
+        if (jobs.length === FORMAT.jobs) await finishBlock();
+      }
+    }
+    if (!head) throw new UserError('Not an unaltered cipher file.');
+    openBlock(Math.min(waiting, full), true);
+    while (jobs.length) await finishBlock();
+    if (left) throw new Error('Incorrect password.');
+
+    const result = await stored(store.finish([], [], '')), as = type => result.slice(0, result.size, type), type = videoKind(start);
+    // Damaged, or too much for this browser: hand out the original file, never nothing
+    const convert = (job, original) => job.catch(err => { console.error(err); return as(original); });
+    if (sound){
+      if (ascii(start, 0, 4) === SOUND) return stored(await unpackWav(result, part => progress(.3 + .7 * part)));
+      const wav = await parseWav(result);
+      return wav && wav.plain ? as('audio/wav') : convert(toWav(result, progress), soundType(start));
+    }
+    return type ? as(VIDEO[type].type) : isPng(start) ? as('image/png') : isWebp(start) ? as('image/webp') : convert(toPng(result), 'image/jpeg');
+  }
+
+// --- Clipboard (with fallback for non-secure/file:// contexts) ---
+  async function copyToClipboard(text){
+    try {
+      if (navigator.clipboard && window.isSecureContext){
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+      throw new Error('Clipboard API unavailable.');
+    } catch (_e){
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.pointerEvents = 'none';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_e2){
+        return false;
+      }
+    }
+  }
+
+// --- UI wiring ---
+  const mainField = document.getElementById('mainField');
+  const clearBtn = document.getElementById('clearBtn');
+  const charCounter = document.getElementById('charCounter');
+  const pwField = document.getElementById('pwField');
+  const eyeBtn = document.getElementById('eyeBtn');
+  const toggleBtn = document.getElementById('toggleBtn');
+  const toggleLabel = toggleBtn.querySelector('.toggle-btn__label');
+  const statusMsg = document.getElementById('statusMsg');
+  const modeSwitch = document.getElementById('modeSwitch');
+  const modeOptions = Array.from(modeSwitch.querySelectorAll('.mode-switch__option'));
+
+  let currentMode = 'plaintext'; // 'plaintext' | 'encrypted'
+  let statusTimeout = null;
+
+  pwField.name = 'pw-' + Math.random().toString(36).slice(2);
+
+  // Plattformunabhängige Sofort-Maskierung: das sichtbare Feld (type="text")
+  // enthält niemals das echte Passwort, sondern ausschließlich Maskierungs-
+  // zeichen ("•"). Das eigentliche Passwort wird ausschließlich in realPw
+  // (Speicher, kein DOM) gehalten. Da der Browser selbst nie ein Klartext-
+  // zeichen ins DOM einfügt, gibt es – anders als bei -webkit-text-security,
+  // das auf vielen mobilen Tastaturen kurz das Zeichen anzeigt, bevor die
+  // Maskierung greift – auf keiner Plattform ein kurzes Aufblitzen.
+  const MASK_CHAR = '•';
+  let realPw = '';
+  pwField.type = 'text';
+
+  function setCaret(pos){
+    pwField.setSelectionRange(pos, pos);
+  }
+
+  pwField.addEventListener('beforeinput', (e) => {
+    const start = pwField.selectionStart;
+    const end = pwField.selectionEnd;
+    switch (e.inputType){
+      case 'insertText':
+      case 'insertFromPaste':
+      case 'insertFromDrop': {
+        e.preventDefault();
+        const inserted = e.data || '';
+        realPw = realPw.slice(0, start) + inserted + realPw.slice(end);
+        pwField.value = MASK_CHAR.repeat(realPw.length);
+        setCaret(start + inserted.length);
+        break;
+      }
+      case 'deleteContentBackward': {
+        e.preventDefault();
+        if (start !== end){
+          realPw = realPw.slice(0, start) + realPw.slice(end);
+          pwField.value = MASK_CHAR.repeat(realPw.length);
+          setCaret(start);
+        } else if (start > 0){
+          realPw = realPw.slice(0, start - 1) + realPw.slice(start);
+          pwField.value = MASK_CHAR.repeat(realPw.length);
+          setCaret(start - 1);
+        }
+        break;
+      }
+      case 'deleteContentForward': {
+        e.preventDefault();
+        if (start !== end){
+          realPw = realPw.slice(0, start) + realPw.slice(end);
+          pwField.value = MASK_CHAR.repeat(realPw.length);
+          setCaret(start);
+        } else if (start < realPw.length){
+          realPw = realPw.slice(0, start) + realPw.slice(start + 1);
+          pwField.value = MASK_CHAR.repeat(realPw.length);
+          setCaret(start);
+        }
+        break;
+      }
+      case 'insertLineBreak':
+      case 'insertParagraph': {
+        e.preventDefault();
+        break;
+      }
+      default: {
+        // Unbekannter/zusammengesetzter Inputtyp (z. B. IME-Komposition):
+        // sicherheitshalber blockieren, damit nie Klartext ins DOM gelangt.
+        e.preventDefault();
+        break;
+      }
+    }
+  });
+
+  // Fallback für Fälle ohne InputEvent-Unterstützung (sehr alte Browser):
+  // synchronisiert realPw grob aus dem sichtbaren Feld. Da dort ohnehin nur
+  // Maskierungszeichen stehen sollten, dient dies nur als Absicherung gegen
+  // ungefilterte Eingaben (z. B. Autofill), nicht als Normalpfad.
+  pwField.addEventListener('input', () => {
+    if (/[^•]/.test(pwField.value)){
+      realPw = pwField.value.replace(/•/g, '');
+      pwField.value = MASK_CHAR.repeat(realPw.length);
+      setCaret(realPw.length);
+    }
+  });
+
+  // "ü" can be stored as one character or as u + dots, depending on the device: always the short form
+  function getPassword(){
+    return realPw.normalize('NFC');
+  }
+
+  function clearPassword(){
+    realPw = '';
+    ahead = null;
+    pwField.value = '';
+  }
+
+  // Computes the key in advance after a short pause in typing. Only one at a time, so that slow devices
+  // do not fall behind; if something has changed meanwhile, the next one follows
+  let prepareTimer = null, isPreparing = false, isOutdated = false;
+  function prepareLater(){
+    clearTimeout(prepareTimer);
+    if (ahead && ahead.password !== getPassword()) ahead = null;
+    prepareTimer = setTimeout(prepareKey, 250);
+  }
+  async function prepareKey(){
+    if (isPreparing){ isOutdated = true; return; }
+    const password = getPassword(), isNew = currentMode === 'plaintext', source = isNew ? null : image || mainField.value;
+    if (!password || toggleBtn.disabled || source === '') return;
+    if (ahead && ahead.password === password && ahead.isNew === isNew && ahead.source === source) return;
+    isPreparing = true;
+    try {
+      const salt = isNew ? crypto.getRandomValues(new Uint8Array(CONFIG.SALT_BYTES))
+        : image ? await saltOf(image) : decimalStringToBytes(source).slice(0, CONFIG.SALT_BYTES);
+      const isCurrent = !toggleBtn.disabled && password === getPassword() && isNew === (currentMode === 'plaintext');
+      if (isCurrent && salt.length === CONFIG.SALT_BYTES){
+        const next = ahead = { password, salt, isNew, source, began: performance.now(), isDone: false, key: deriveKey(password, salt) };
+        await next.key.then(() => { next.isDone = true; }, () => { if (ahead === next) ahead = null; });
+      }
+    } catch (_e){ /* it is computed after the click then */ }
+    isPreparing = false;
+    if (isOutdated){ isOutdated = false; prepareKey(); }
+  }
+  pwField.addEventListener('beforeinput', prepareLater);
+  pwField.addEventListener('input', prepareLater);
+
+  function wait(ms){
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  const preview = document.getElementById('preview');
+  const previewImg = preview.querySelector('img');
+  const previewVideo = preview.querySelector('video');
+  const previewAudio = preview.querySelector('audio');
+  const fileInput = document.getElementById('fileInput');
+  const saveLink = document.getElementById('saveLink');
+  const fieldWrap = mainField.parentElement;
+  const ADD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="14.5" height="14.5" rx="3"/><path d="M17 21.5H6a3.5 3.5 0 0 1-3.5-3.5V7"/><path d="M12.5 7v5.5l4.5-2.75z" fill="currentColor"/></svg>';
+  let image = null, imageUrl = null;
+
+  function updateCharCounter(){
+    if (image){
+      const size = image.size >= 1000000 // units of 1000, like phones and Macs
+        ? (image.size / 1000000).toFixed(2) + ' MB'
+        : Math.max(1, Math.round(image.size / 1000)) + ' kB';
+      const width = previewImg.naturalWidth || previewVideo.videoWidth, height = previewImg.naturalHeight || previewVideo.videoHeight;
+      const seconds = Math.floor(previewAudio.duration);
+      const dim = width ? ` (${width} × ${height} px)`
+        : seconds > 0 && seconds < Infinity ? ` (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} min)` : '';
+      charCounter.textContent = size + dim;
+    } else {
+      charCounter.textContent = mainField.value.length + ' characters';
+    }
+    const empty = !image && !mainField.value;
+    clearBtn.innerHTML = empty ? ADD_ICON : '✕';
+    clearBtn.classList.toggle('is-add', empty);
+    clearBtn.setAttribute('aria-label', empty ? 'Add media' : 'Clear');
+  }
+  previewImg.addEventListener('load', updateCharCounter);
+  [previewImg, previewVideo, previewAudio].forEach(player => {
+    player.addEventListener('loadedmetadata', updateCharCounter);
+    player.addEventListener('error', () => { // e.g. AVI: can be encrypted, but not shown
+      if (!player.hasAttribute('src')) return;
+      player.hidden = true;
+      preview.classList.add('is-blind');
+    });
+  });
+
+  function setImage(blob, keepUrl = 0){ // keepUrl: how long the old address still works (ms)
+    if (imageUrl){ const old = imageUrl; if (keepUrl) setTimeout(() => URL.revokeObjectURL(old), keepUrl); else URL.revokeObjectURL(old); }
+    image = blob;
+    imageUrl = blob ? URL.createObjectURL(blob) : null;
+    const isClip = !!blob && blob.type.startsWith('video/'), isSound = !!blob && blob.type.startsWith('audio/');
+    const isLarge = !!blob && !isClip && !isSound && blob.size > MAX_PREVIEW;
+    previewImg.hidden = isClip || isSound || isLarge; previewVideo.hidden = !isClip; previewAudio.hidden = !isSound;
+    preview.classList.toggle('is-blind', isLarge);
+    if (blob && !isClip && !isSound && !isLarge) previewImg.src = imageUrl; else previewImg.removeAttribute('src');
+    for (const [player, active] of [[previewVideo, isClip], [previewAudio, isSound]]){
+      if (active){ player.muted = isClip; player.src = imageUrl; }
+      else if (player.hasAttribute('src')){ player.removeAttribute('src'); player.load(); }
+    }
+    preview.hidden = !blob;
+    mainField.hidden = !!blob;
+    const ext = isSound ? { mpeg: 'mp3', mp4: 'm4a' }[blob.type.slice(6)] || blob.type.slice(6) : isClip ? Object.keys(VIDEO).find(kind => VIDEO[kind].type === blob.type) : { 'image/webp': 'webp', 'image/jpeg': 'jpg' }[blob && blob.type] || 'png';
+    saveLink.download = (isSound ? 'audio.' : isClip ? 'video.' : 'image.') + ext;
+    saveLink.textContent = 'Save ' + ext.toUpperCase();
+    saveLink.hidden = true;
+    updateCharCounter();
+    prepareLater();
+  }
+
+  async function copyLater(blob){
+    const store = blobStore(), stream = blob.stream().getReader();
+    try {
+      for (let part; !(part = await stream.read()).done; store.add(part.value)){
+        if (image !== blob || toggleBtn.disabled) return await stream.cancel();
+      }
+      const copy = store.finish([], [], blob.type);
+      await copy.slice(-1).arrayBuffer(); // was there enough room?
+      if (image === blob && !toggleBtn.disabled) image = copy;
+    } catch (_e){ /* it is read from the device then */ }
+  }
+
+  // What can be selected in each mode
+  const list = (types, endings) => [...types.split(' '), ...endings.split(' ').map(x => '.' + x)].join();
+  const ENCRYPTED_FILES = list('image/png image/webp video/mp4 video/quicktime video/webm video/x-matroska video/matroska video/x-msvideo '
+    + 'video/avi video/vnd.avi audio/wav audio/x-wav audio/wave audio/vnd.wave', 'png webp mp4 mov webm mkv avi wav');
+  const PLAIN_FILES = [ENCRYPTED_FILES, list('image/apng image/jpeg image/gif image/bmp image/x-ms-bmp image/avif video/x-m4v video/3gpp '
+    + 'audio/mpeg audio/mp3 audio/mp4 audio/x-m4a audio/m4a audio/aac audio/x-aac audio/aacp audio/flac audio/x-flac audio/ogg '
+    + 'application/ogg audio/opus audio/webm audio/x-matroska audio/aiff audio/x-aiff',
+    'jpg jpeg jfif gif bmp avif m4v 3gp mp3 m4a m4b aac flac ogg oga opus mka aif aiff aifc'),
+    ...(/Apple/.test(navigator.vendor) ? [list('image/heic image/heif audio/x-caf', 'heic heif caf')] : [])].join(); // only Safari can read these
+
+  async function loadImage(file){
+    if (!file || toggleBtn.disabled) return;
+    statusMsg.classList.remove('is-visible');
+    const started = visit;
+    let start = new Uint8Array(0);
+    try {
+      const plain = currentMode === 'plaintext';
+      if (file.size > (plain ? MAX_BYTES : 2 ** 32)) throw new FileError(TOO_LARGE);
+      // Phones can be slow to open a file: once is enough, and it may be moved or changed afterwards
+      if (file.size <= COPY_NOW) file = new Blob([await file.arrayBuffer()], { type: file.type });
+      if (!file.size) throw new FileError(UNREADABLE);
+      start = new Uint8Array(await file.slice(0, 128).arrayBuffer());
+      const kind = videoKind(start);
+      const source = plain ? await openMedia(file) : null; // also checks if it can be read
+      let blob = file;
+      if (!plain && !(kind || isWave(start) || isPng(start) || isWebp(start))) throw new FileError('Unsupported file.');
+      if (source ? source.kind === 'wav' : isWave(start)) blob = plain ? source.preview : file.slice(0, file.size, 'audio/wav');
+      else if (kind) blob = file.slice(0, file.size, kind === 'mov' ? 'video/mp4' : VIDEO[kind].type);
+      else if (file.size <= MAX_PREVIEW || !(isPng(start) || isWebp(start))){
+        try { (await createImageBitmap(file)).close(); }
+        catch (err){ if (!isPng(start) || !await isWhole(file)) throw err; } // copied as it is, need not be shown
+      }
+      if (started !== visit) return; // left meanwhile
+      mainField.value = '';
+      setImage(blob);
+      if (blob.size > COPY_NOW && blob.size <= MAX_COPY) copyLater(blob);
+    } catch (err){
+      if (started !== visit) return;
+      const known = isPng(start) || isGif(start) || isWebp(start) || (start[0] === 0xFF && start[1] === 0xD8);
+      showStatus(err instanceof FileError ? err.message : isUnreadable(err) ? UNREADABLE : known ? 'File damaged.' : 'Unsupported file.', 'error');
+      console.error(err);
+    }
+  }
+
+// --- Leaving the tab: everything is cleared ---
+  // Switching tabs, minimizing, locking the screen or changing the app on a phone. On phones the file
+  // selection hides the page as well: the password stays for it, but for two minutes at most
+  let isPicking = false, pickTimer = null, visit = 0; // visit: a result that belongs to an earlier one is not shown
+  function wipe(){
+    visit++;
+    clearPassword();
+    hidePw();
+    clearTimeout(prepareTimer);
+    isOutdated = false;
+    mainField.value = '';
+    // An image just opened in a new tab may still be loading: its address works a little longer
+    setImage(null, 10000);
+    clearTimeout(prepareTimer);
+    saveLink.removeAttribute('href');
+    if (!toggleBtn.disabled) statusMsg.classList.remove('is-visible');
+  }
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(pickTimer);
+    if (document.visibilityState === 'hidden'){
+      if (isPicking) pickTimer = setTimeout(clearPassword, 120000); else wipe();
+    } else pickingEnds();
+  });
+  const pickingEnds = () => { if (isPicking) setTimeout(() => { isPicking = false; }, 1000); }; // closed without a selection
+  window.addEventListener('focus', pickingEnds);
+  fileInput.addEventListener('cancel', () => { isPicking = false; });
+  window.addEventListener('pagehide', wipe);
+
+  function updateModeUI(){
+    const isDecrypt = currentMode === 'encrypted';
+    toggleLabel.textContent = isDecrypt ? 'Decrypt' : 'Encrypt';
+    fileInput.accept = isDecrypt ? ENCRYPTED_FILES : PLAIN_FILES;
+    mainField.placeholder = isDecrypt ? 'Enter encrypted text or add media …' : 'Enter text or add media …';
+    mainField.classList.toggle('is-digits', isDecrypt);
+    modeSwitch.classList.toggle('is-decrypt', isDecrypt);
+    modeOptions.forEach(btn => {
+      const active = btn.dataset.mode === currentMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function showStatus(message, type){
+    statusMsg.textContent = message;
+    statusMsg.className = 'status-msg status-msg--' + type;
+    void statusMsg.offsetWidth;
+    statusMsg.classList.add('is-visible');
+    clearTimeout(statusTimeout);
+    if (type !== 'info'){
+      statusTimeout = setTimeout(() => statusMsg.classList.remove('is-visible'), 4200);
+    }
+  }
+
+  // Whatever takes longer than a second shows how far it is, no matter what it is. Two steps give
+  // no progress of their own (computing the key, decoding sound): they are estimated from the time
+  function startMeter(text, size, keyTime){
+    const began = performance.now(), share = keyTime / (keyTime + size / 100000 + 1); // data: 100 MB per second
+    const soft = x => x < .8 ? x : 1 - .2 * Math.exp(4 - 5 * x); // never arrives too early
+    let base = 0, from = 0, to = share, at = began, ms = keyTime + 1, working = false, shown = 0;
+    const value = () => base + (1 - base) * (from + (to - from) * soft((performance.now() - at) / ms));
+    const show = part => {
+      const percent = Math.floor(100 * part);
+      if (performance.now() - began < 1000 || percent <= shown) return;
+      shown = percent;
+      statusMsg.textContent = `${text} ${percent} %`;
+    };
+    const timer = setInterval(() => show(Math.min(.99, value())), 100);
+    return {
+      set(part, next = part, time = 1){ // the step from `part` to `next` takes about `time` ms
+        if (!working){ base = part ? value() : 0; working = true; } // 0: starts together with the key
+        from = part; to = next; ms = time; at = performance.now();
+      },
+      stop(){ clearInterval(timer); show(1); }
+    };
+  }
+
+  async function animatedSwap(apply){
+    const el = image ? preview : mainField;
+    el.classList.add('is-transitioning');
+    await wait(280);
+    apply();
+    el.classList.remove('is-transitioning');
+    await wait(280);
+  }
+
+  mainField.addEventListener('input', () => {
+    const filterFn = currentMode === 'plaintext' ? filterPlaintext : filterDigits;
+    const before = mainField.value;
+    const selStart = mainField.selectionStart;
+    const filtered = filterFn(before);
+    if (filtered !== before){
+      const diff = before.length - filtered.length;
+      mainField.value = filtered;
+      const newPos = Math.max(0, selStart - diff);
+      mainField.setSelectionRange(newPos, newPos);
+    }
+    updateCharCounter();
+    prepareLater();
+  });
+
+  clearBtn.addEventListener('click', () => {
+    if (toggleBtn.disabled) return;
+    if (!image && !mainField.value){ isPicking = true; fileInput.click(); return; }
+    mainField.value = '';
+    setImage(null);
+    statusMsg.classList.remove('is-visible');
+    mainField.focus();
+  });
+
+  fileInput.addEventListener('change', () => { isPicking = false; loadImage(fileInput.files[0]); fileInput.value = ''; });
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  window.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const type = e.dataTransfer.items && e.dataTransfer.items[0] ? e.dataTransfer.items[0].type : '';
+    if (type && !/^(image|video|audio)\//.test(type)) e.dataTransfer.dropEffect = 'none'; // documents etc.
+    else fieldWrap.classList.add('is-over');
+  });
+  window.addEventListener('dragleave', () => fieldWrap.classList.remove('is-over'));
+  window.addEventListener('drop', e => {
+    fieldWrap.classList.remove('is-over');
+    if (hasFiles(e)){ e.preventDefault(); loadImage(e.dataTransfer.files[0]); }
+  });
+  document.addEventListener('paste', e => {
+    const file = e.clipboardData && e.clipboardData.files[0];
+    if (file && e.target !== pwField){ e.preventDefault(); loadImage(file); }
+  });
+
+  function revealPw(){
+    const pos = pwField.selectionStart;
+    pwField.value = realPw;
+    setCaret(pos);
+    eyeBtn.classList.add('is-revealing');
+  }
+  function hidePw(){
+    const pos = pwField.selectionStart;
+    pwField.value = MASK_CHAR.repeat(realPw.length);
+    setCaret(pos);
+    eyeBtn.classList.remove('is-revealing');
+  }
+  eyeBtn.addEventListener('mousedown', revealPw);
+  eyeBtn.addEventListener('touchstart', (e) => { e.preventDefault(); revealPw(); }, { passive:false });
+  ['mouseup', 'mouseleave', 'blur'].forEach(evt => eyeBtn.addEventListener(evt, hidePw));
+  ['touchend', 'touchcancel'].forEach(evt => eyeBtn.addEventListener(evt, hidePw));
+
+  pwField.addEventListener('focus', () => pwField.removeAttribute('readonly'));
+  pwField.addEventListener('blur', () => pwField.setAttribute('readonly', 'readonly'));
+  ['paste', 'drop', 'dragover', 'contextmenu'].forEach(evt => {
+    pwField.addEventListener(evt, e => e.preventDefault());
+  });
+
+  modeOptions.forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled || btn.dataset.mode === currentMode) return;
+      currentMode = btn.dataset.mode;
+      updateModeUI();
+      mainField.value = '';
+      setImage(null);
+      statusMsg.classList.remove('is-visible');
+    });
+  });
+
+  toggleBtn.addEventListener('click', async () => {
+    const password = getPassword();
+    const content = mainField.value;
+
+    if (!password || !(image || content)){
+      return;
+    }
+
+    const encrypting = currentMode === 'plaintext', started = visit;
+    // After leaving, encrypting is still finished (its result is no secret), a decrypted result is dropped
+    const isDropped = () => !encrypting && started !== visit;
+    toggleBtn.disabled = true;
+    modeOptions.forEach(btn => { btn.disabled = true; });
+    const text = encrypting ? 'Encrypting …' : 'Decrypting …', meter = startMeter(text, image ? image.size : 0, keyTimeLeft(password));
+    try {
+      showStatus(text, 'info');
+      let result, apply;
+      if (image){
+        result = await (encrypting ? encryptImage : decryptImage)(image, password, meter.set);
+        apply = () => setImage(result);
+      } else {
+        result = await (encrypting ? encryptMessage : decryptMessage)(content, password, meter.set);
+        apply = () => { mainField.value = result; mainField.scrollTop = 0; updateCharCounter(); };
+      }
+      meter.stop();
+      if (!isDropped()){
+        saveLink.hidden = true;
+        await animatedSwap(() => { if (!isDropped()) apply(); });
+      }
+      if (isDropped()){ result = null; statusMsg.classList.remove('is-visible'); return; }
+      currentMode = encrypting ? 'encrypted' : 'plaintext';
+      updateModeUI();
+      clearPassword();
+
+      if (!encrypting){
+        if (image){ saveLink.href = imageUrl; saveLink.hidden = false; }
+        showStatus('Decrypted.', 'success');
+      } else if (image){
+        const link = document.createElement('a');
+        link.href = imageUrl;
+        link.download = saveLink.download;
+        link.click();
+        showStatus('Encrypted – downloaded.', 'success');
+      } else {
+        const copied = await copyToClipboard(result);
+        showStatus(
+          copied ? 'Encrypted – copied to clipboard.' : 'Encrypted.',
+          copied ? 'success' : 'error'
+        );
+      }
+    } catch (err){
+      meter.stop();
+      if (isDropped()){ statusMsg.classList.remove('is-visible'); return; }
+      showStatus(err instanceof FileError ? err.message : isUnreadable(err) ? UNREADABLE : err instanceof RangeError ? NO_MEMORY : encrypting ? 'Encryption failed.' : 'Incorrect password.', 'error');
+      console.error(err);
+    } finally {
+      toggleBtn.disabled = false;
+      modeOptions.forEach(btn => { btn.disabled = false; });
+      TextModel.prepare();
+      if (encrypting) prepareLater(); // after an error the password is still there
+    }
+  });
+
+  updateCharCounter();
+  updateModeUI();
+  deriveKey('speed', new Uint8Array(16), 50000).catch(() => {}); // a few milliseconds: measures `keyTime`
+  TextModel.prepare();
+
+})();
+</script>
+</body>
+</html>
